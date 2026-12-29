@@ -1,0 +1,11 @@
+*.bin
+*.BIN
+*.hex
+*.ppf
+*.o
+*.elf
+test_fat
+expected.bin
+*.pat
+*.PAT
+__pycache__/
