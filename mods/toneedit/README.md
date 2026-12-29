@@ -1,130 +1,84 @@
-# TONEEDIT.PAT : le socle
+# TONEEDIT.PAT: the base
 
-Installation et mode d'emploi : [INSTALLATION.md](../../INSTALLATION.md).
-Adresses de l'officiel : [CARTE_SEQUENCEUR.md](../../docs/CARTE_SEQUENCEUR.md), § Interface.
+Installation and user guide: [INSTALLATION.md](../../INSTALLATION.md).
+Addresses in the official firmware: [SEQUENCER_MAP.md](../../docs/SEQUENCER_MAP.md), "Interface".
 
-Il ajoute les pages de réglage (ARP, CHORD, SIDECHAIN, EUCL, MASTER, HARMONIZER), sauve les
-réglages avec le projet et tient l'entrée du moteur de son. `CHORD.PAT` et `ARP.PAT` en ont besoin.
+It adds the settings pages (ARP, CHORD, SIDECHAIN, EUCL, MASTER, HARMONIZER), saves the settings
+with the project and owns the entry of the sound engine. `CHORD.PAT` and `ARP.PAT` need it.
 
-- Le bouton NOTE ne passe plus en mode CHORD ; maintenir NOTE n'allume plus
-  l'ARP ; SHIFT+FILTER n'ouvre plus le Chord Designer ; NOTE SETTING n'a
-  plus que son onglet PAD EDIT.
-- **Piste MASTER** : piste vide, CREATE, MASTER. Sans son ; sa note
-  transpose les pistes choisies (C4 = rien) ; note tenue déplacée par Pitch Bend. SHIFT+SOUND : Scale, Key, Note Style, Speed, Track 1 à 8.
-- **Piste HARMONIZER** : CREATE, HARMONIZER. Sans son ; les pistes tone choisies prennent leurs
-  notes dans ses accords. SHIFT+SOUND : Mode (NEAR, DEGREE), Max Octave, Track.
+The NOTE button no longer switches to CHORD mode; holding NOTE no longer turns on the ARP;
+SHIFT+FILTER no longer opens the Chord Designer; NOTE SETTING only keeps its PAD EDIT tab.
 
-## Ce que fait le socle
+## What the base changes
 
-| site | quoi |
+| site | what |
 |---|---|
-| `0x6006_BFE8`, `0x6006_C108` | table du menu TONE EDIT → la nôtre (7 entrées) |
-| `0x6006_C01A/1E`, `C07E/82`, `C0A6/AA` | bornes de l'index 0..3 → 0..6 |
-| `0x6006_C0F4` (bl) | ENTER : retient si ARP ou CHORD a été choisi |
-| `0x6004_E706` (bl) | création de NOTE SETTING : une seule page (ARP, CHORD ou PAD EDIT) |
-| `0x6009_7A9A` (bl) | rafraîchissement : vtable, piste suivie, relecture, ARP natif OFF |
-| `0x6003_8F22`, `0x6006_95D4` (bl) | mode CHORD repris d'un état sauvé → NOTE |
-| `0x6003_4A18` | bouton NOTE : CHORD (4) → NOTE (3) |
-| `0x6003_62E8` | maintien de NOTE : saute la bascule de l'ARP natif |
-| `0x6009_BADE`, `0x6006_BE50` (bl) | STEP EDIT, LEN (molette / bouton FX) : toutes les notes du pas, de 0.25 à 64 pas au bouton FX |
+| `0x6006_BFE8`, `0x6006_C108` | TONE EDIT menu table → ours (7 entries) |
+| `0x6006_C01A/1E`, `C07E/82`, `C0A6/AA` | index bounds 0..3 → 0..6 |
+| `0x6006_C0F4` (bl) | ENTER: remembers whether ARP or CHORD was chosen |
+| `0x6004_E706` (bl) | NOTE SETTING creation: a single page (ARP, CHORD or PAD EDIT) |
+| `0x6009_7A9A` (bl) | refresh: vtable, followed track, re-read, native ARP OFF |
+| `0x6003_8F22`, `0x6006_95D4` (bl) | CHORD mode restored from a saved state → NOTE |
+| `0x6003_4A18` | NOTE button: CHORD (4) → NOTE (3) |
+| `0x6003_62E8` | holding NOTE: skips the native ARP toggle |
+| `0x6009_BADE`, `0x6006_BE50` (bl) | STEP EDIT, LEN (wheel / FX knob): every note in the step, 0.25 to 64 steps with the FX knob |
 
-Rangement : paramètres groupe 3 `0x343 + 16 × piste + case` (les 16 accords
-de pads × 8 notes, sauvés par Roland). Cases : 0 Init (0x5A), 1 Arp, 2 Motif,
-3 Variation, 4 Octave (+3), 5 Hold, 6 Gate, 7 Chord, 8 Key, 9 Scale, 10 Type,
-11 Spread, 12 Sidechain (100 OFF, 101 ON), 13 Depth, 14 Attack, 15 Release. Nom, plage et texte de ces paramètres : copie de la
-vtable de l'objet du groupe 3 (`0x602C_ADC8[3]`) avec 4 entrées remplacées
-(+0x18 écrire, +0x1C plage, +0x20 nom, +0x2C texte). Miroir pour les moteurs :
-`0x60FF_0000` (`te_shared.h`).
+Storage: group 6 parameters, public ids `0x343 + 16 × track + slot` (the 16 pad chords × 8 notes, saved
+by Roland). Slots: 0 Init (0x5A), 1 Arp, 2 Motif, 3 Variation, 4 Octave (+3), 5 Hold, 6 Gate,
+7 Chord, 8 Key, 9 Scale, 10 Type, 11 Spread, 12 Sidechain (100 OFF, 101 ON), 13 Depth, 14 Attack,
+15 Release. Mirror read by the engines: `0x60FF_0000` (`te_shared.h`).
 
-## Clavier chromatique d'un pad de kit
+## Chromatic keyboard for a kit pad
 
-Piste drum, pads affichés : NOTE ouvre le clavier jaune du dernier pad joué, NOTE le
-ferme. Pads 1 et 8 : octave. REC enregistre la hauteur jouée ; en SEQ, les pas posés
-prennent celle de la dernière touche jaune. Une hauteur par pad et par pas, relative au
-Key Offset du kit, rangée dans l'octet SUB du pas (SUB + 5 x code). Sans TONEEDIT,
-ces pas ne sont pas lus correctement. Tests :
-`emu/test_mods.py kit_chromatique` et `hauteur`.
+One pitch per pad and per step, relative to the kit's Key Offset, stored in the step's SUB byte
+(SUB + 5 × code). Without TONEEDIT, these steps are not read correctly.
+Tests: `emu/test_mods.py kit_chromatique` and `hauteur`.
 
-## SHIFT + 4 encodeurs par pad
+## Step rotation for one pad
 
-Piste drum : choisir SOUND, FILTER, MOD ou FX, tenir SHIFT, frapper le pad, tourner C1 à
-C4 : tableau dans INSTALLATION.md. Sans pad frappé : le dernier joué.
+NOTE UTILITY, ShiftNote Left or Right line. Tests: `emu/test_mods.py rotation`.
 
-## Projet à l'allumage
+## SHIFT + 4 encoders
 
-`LOAD PROJECT?` : LAST (au départ, et après 5 s sans réaction) ou EMPTY, à la molette
-puis clic. Rien n'est demandé s'il n'y a pas de dernier projet.
+The knob has to reach the current value first. On a tone track, ADSR, Filter Type and Env Depth change
+all 4 partials together. Hooks `0x6003_6BA4` (`te_shift_knob`) and `0x6001_D1C2` (`te_key_up`). Not
+recorded by REC, saved with the project. Tests: `emu/test_mods.py shift`.
 
-## Rotation des pas d'un pad
+## Panic, power-off and power-on questions
 
-Piste drum, SEQ, SHIFT + pad, SHIFT + FILTER (NOTE UTILITY), ligne ShiftNote Left ou
-Right : SHIFT + molette tourne le seul pad choisi, un cran par pas ; le clic tourne
-tout le clip. Tests : `emu/test_mods.py rotation`.
-
-## SHIFT + 4 boutons
-
-SHIFT tenu sur une piste tone, selon la fonction choisie avant :
-
-| fonction | bouton 1 | bouton 2 | bouton 3 | bouton 4 |
-|---|---|---|---|---|
-| SOUND | Attack | Decay | Sustain | Release |
-| FILTER | Cutoff | Resonance | Filter Type | Env Depth |
-| MOD | CoarseTune | Oct Shift | Vib Rate | Vib Depth |
-| FX | Delay Send | Rev Send | Pan | Level |
-
-Avec rattrapage de la valeur. ADSR, Filter Type et Env Depth changent les 4 partiels
-ensemble. Crochets `0x6003_6BA4` (`te_shift_knob`) et `0x6001_D1C2` (`te_key_up`). Non
-enregistré par REC, sauvé avec le projet. Tests : `emu/test_mods.py shift`.
-
-## Arrêt d'urgence et question à l'extinction
-
-SHIFT+PROJECT+PLAY : crochet `0x6001_D086` (`te_key_down`). OFF : crochets
-`0x6009_2044`, `0x6009_2012`, `0x6001_E070`, `0x6001_CF4A`, `0x6007_FBCC`.
-Tests : `emu/test_mods.py panic` et `emu/test_mods.py off_`.
+SHIFT+PROJECT+PLAY: hook `0x6001_D086` (`te_key_down`). OFF: hooks `0x6009_2044`, `0x6009_2012`,
+`0x6001_E070`, `0x6001_CF4A`, `0x6007_FBCC`. Power-on: hook `0x6004_7FFA` (`te_startup`).
+Tests: `emu/test_mods.py panic`, `off_` and `allumage`.
 
 ## Sidechain
 
-Page SIDECHAIN des pistes tone : Sidechain, Depth, Attack, Release. Sources :
-pads mis sur ON dans PAD EDIT (`SidechainSrc`, après Level et Pan), sur toutes les
-pistes drum, au séquenceur ou à la main. Volume par CC 11, sans
-toucher à Level ni Mix Level. Crochet `0x0102_6FF0` (`te_tick10`, 10 ms).
-Ligne de PAD EDIT : crochet `0x6004_E132` (`te_pad_pages`). Cases d'une piste drum :
-une par pad, 110 = OFF, 111 = ON. Tests : `emu/test_mods.py sidechain`.
+Sources: pads set to ON in PAD EDIT (`SidechainSrc`), on every drum track, played by the sequencer or
+by hand. Volume uses CC 11, without touching Level or Mix Level. Hook `0x0102_6FF0` (`te_tick10`,
+10 ms). PAD EDIT line: hook `0x6004_E132` (`te_pad_pages`). Slots of a drum track: one per pad,
+110 = OFF, 111 = ON. Tests: `emu/test_mods.py sidechain`.
 
-## PROJECT, NEW pendant la lecture
+## PROJECT, NEW during playback
 
-Question NO / YES à la place de « Now Playing ». Crochet `0x6006_5506`
-(`te_new_ask`). Tests : `emu/test_mods.py new`.
+NO / YES question instead of "Now Playing". Hook `0x6006_5506` (`te_new_ask`).
+Tests: `emu/test_mods.py new`.
 
-## Moteur euclidien par pad
+## Euclidean engine per pad
 
-Page `EUCL EDIT`, juste après PAD EDIT (SHIFT + un cran de molette). Réglages rangés
-dans le clip (+ `0x5BD0`, 7 octets par pad). Tests : `emu/test_mods.py eucl`.
+`EUCL EDIT` page, right after PAD EDIT. Settings are stored in the clip (+ `0x5BD0`, 7 bytes per pad).
+Tests: `emu/test_mods.py eucl`.
 
-## Construction et tests
+## MASTER and HARMONIZER tracks
+
+Tone tracks marked by their slot 0. Their notes stop before the sound engine; the other tracks are
+changed after CHORD and ARP, HARMONIZER first, then MASTER. A held note is moved with the track's Pitch
+Bend. Tests: `emu/test_mods.py master` and `harmo`.
+
+## Build and tests
 
 ```
-make REF=/chemin/prive/app1_main.bin
-make test REF=/chemin/prive/app1_main.bin MC107=/chemin/mc107-0.pat
+make REF=/private/path/app1_main.bin
+make test REF=/private/path/app1_main.bin MC107=/path/mc107-0.pat
 ```
 
-`emu_test.py` (51 vérifications) applique mc107-0.pat, TONEEDIT.PAT et
-ARP.PAT dans les deux ordres, puis fait tourner le vrai code : molette et
-touches du menu (bornes 0..5), ENTER jusqu'à notre crochet, pages de la
-liste générique (`0x6006_DB94`, `0x6006_DDC6`), gestionnaire de paramètres
-(nom, texte, plage, modification à la molette jusqu'à l'écriture), bouton
-NOTE et maintien de NOTE patchés ; plus le calcul des accords.
-
-## Ce que l'émulateur ne teste pas (seulement sur la machine)
-
-- l'écran réel : création complète de NOTE SETTING, dessin des lignes, EXIT ;
-- le vrai moteur de paramètres : lecture / écriture des cases (asynchrone),
-  sauvegarde et rechargement du projet ;
-- la fréquence du rafraîchissement 0x6009_7A88 (relecture toutes les 32 fois).
-
-## Limites (étape 1)
-
-- La page **CHORD** règle et sauve, mais rien ne sonne encore en accord :
-  c'est `CHORD.PAT` (étape 2).
-- L'ARP n'agit qu'en lecture du séquenceur ; au clavier, les pads jouent
-  sans arpège (étape 3). HOLD n'a pas encore d'effet.
+`emu_test.py` applies mc107-0.pat, TONEEDIT.PAT and ARP.PAT in both orders, then runs the real code of
+the menu, the parameter lists and the parameter manager. It does not test the sound.

@@ -2,7 +2,7 @@
  * Socle TONEEDIT.PAT : ARP et CHORD par piste dans le menu TONE EDIT
  * (MC-101 v1.82 + MC-107).
  * Adresses de l'officiel tirées du désassemblage de la copie privée (CRC Roland
- * 513FC2D9), voir docs/CARTE_SEQUENCEUR.md § Interface. Les crochets et les
+ * 513FC2D9), voir docs/SEQUENCER_MAP.md (Interface). Les crochets et les
  * Write sont posés par build.py (vérifiés par CRC) ; aucun octet Roland ici.
  *
  * Principe :

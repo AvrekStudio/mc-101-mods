@@ -2,7 +2,7 @@
  * arpège non destructif par piste (MC-101 v1.82 + MC-107).
  * Adresses de l'officiel tirées du
  * désassemblage de la copie privée (CRC Roland 513FC2D9), voir
- * docs/CARTE_SEQUENCEUR.md. Les crochets sont posés par build.py (Write
+ * docs/SEQUENCER_MAP.md. Les crochets sont posés par build.py (Write
  * vérifiés par CRC) ; ce fichier ne contient aucun octet Roland.
  *
  * Principe :
@@ -33,7 +33,7 @@
 #define NSND   24          /* notes de l'arpège qui sonnent en même temps (CHORD) */
 
 /* ---- fonctions de l'officiel (adresses Thumb, |1) ---------------------- */
-/* Bus de messages (CARTE_SEQUENCEUR.md) : construire / libérer un message
+/* Bus de messages (SEQUENCER_MAP.md) : construire / libérer un message
  * depuis un paquet USB-MIDI de 4 o. ITCM 0x0101_26BC / 0x0101_297A. */
 typedef void (*msg_build_t)(void *msg, const uint8_t *pkt);
 typedef void (*msg_free_t)(void *msg);
@@ -63,7 +63,7 @@ typedef void (*msg_get_t)(void *msg, uint8_t *out);
 #define msg_get ((msg_get_t)0x010126D5)
 
 /* Motifs (ordre de la liste MOTIF de l'officiel, borne 0x6009_5F22) et pas
- * de VARIATION en ticks : voir te_shared.h et docs/CARTE_SEQUENCEUR.md
+ * de VARIATION en ticks : voir te_shared.h et docs/SEQUENCER_MAP.md
  * (style 0, table 0x6022_7ED0 : 480, 240, 160, 120, 80, 60 en 480e de noire,
  * puis les mêmes « x2 », deux notes à la fois). */
 

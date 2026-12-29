@@ -1,48 +1,48 @@
-# MC-101 virtuelle
+# Virtual MC-101
 
-Fait tourner le **vrai firmware 1.82** (cœur 0) avec MC-107 et nos mods, sans
-la machine : on appuie sur les touches, on tourne la molette et les boutons,
-on lit l'écran, et on relève les notes envoyées au moteur de son.
+Runs the **real 1.82 firmware** (core 0) with MC-107 and these mods, without the machine: you press
+buttons, turn the wheel and the knobs, read the screen, and collect the notes sent to the sound engine.
 
-    export MC101_PRIVE=/dossier/prive      # jamais dans git
-    make test                              # le socle seul, sans fichier Roland
-    python3 test_mods.py                   # trio TONEEDIT/CHORD/ARP
+    export MC101_PRIVE=/private/folder     # never in git
+    make test                              # the base only, no Roland file needed
+    python3 test_mods.py                   # TONEEDIT/CHORD/ARP together
     python3 test_mods.py trio | singe 40 | len_du_pas
 
 ```python
 from machine import Machine
-m = Machine(['mc107-0.pat', 'TONEEDIT.PAT'], carte='carte.img')   # ~20 s
+m = Machine(['mc107-0.pat', 'TONEEDIT.PAT'], carte='card.img')   # ~20 s
 m.appuie('PISTE2'); m.appuie('SHIFT+SOUND'); m.molette(4); m.appuie('ENTER')
 m.ecran()                    # ('ARP EDIT: ·T2-01', 'Arp          OFF')
-k = m.marque(); m.appuie('PAD2'); m.notes(k)   # [(ms, piste, note, vélocité)]
-m.vm.panel.pot(10, 60)       # 7..10 : SOUND FILTER MOD FX (LEN en STEP EDIT)
+k = m.marque(); m.appuie('PAD2'); m.notes(k)   # [(ms, track, note, velocity)]
+m.vm.panel.pot(10, 60)       # 7..10: SOUND FILTER MOD FX (LEN in STEP EDIT)
 ```
 
-Fichiers privés : `app1_main.bin` (application déchiffrée),
-`RPG69_C0A_up_ORIGINE_1.82.bin`, `RPG69_C0C_up.bin`, `RPG69_C1A_up.bin`,
-`RPG69_C1C_up.bin`, `mc107-0.pat`. Outils : `pip install unicorn`, paquets
-`dosfstools` (carte SD vierge) et `gcc-arm-none-eabi`.
+The names in the code are French: `appuie` = press, `molette` = wheel, `ecran` = screen,
+`piste` = track, `marque` = mark, `carte` = card, `singe` = random button presses.
 
-## Les morceaux
+Private files: `app1_main.bin` (decrypted application), `RPG69_C0A_up_ORIGINE_1.82.bin` (the original
+`RPG69_C0A_up.bin`), `RPG69_C0C_up.bin`, `RPG69_C1A_up.bin`, `RPG69_C1C_up.bin`, `mc107-0.pat`.
+Tools: `pip install unicorn`, packages `dosfstools` (blank SD card) and `gcc-arm-none-eabi`.
 
-| fichier | rôle |
+## The parts
+
+| file | role |
 |---|---|
-| `mc101vm.py` | Cortex-M4F (Unicorn), interruptions, SysTick, WFI, `.pat` |
-| `mc101.py` | la carte : assemble tout, liste des tâches T-Kernel |
-| `panel.py`, `uart.py` | façade : touches, molette, potentiomètres, voyants |
-| `sdhi.py`, `dmac.py`, `flash.py` | carte SD, DMA, mémoires flash |
-| `tempo.py` | horloge du tempo (96 tops par noire) |
-| `core1.py`, `dsp.py` | cœur 1 et DSP remplacés par des réponses minimales |
-| `machine.py`, `test_mods.py` | gestes, scénarios |
+| `mc101vm.py` | Cortex-M4F (Unicorn), interrupts, SysTick, WFI, `.pat` |
+| `mc101.py` | the board: puts everything together, T-Kernel task list |
+| `panel.py`, `uart.py` | front panel: buttons, wheel, knobs, LEDs |
+| `sdhi.py`, `dmac.py`, `flash.py` | SD card, DMA, flash memories |
+| `tempo.py` | tempo clock (96 ticks per quarter note) |
+| `core1.py`, `dsp.py` | core 1 and DSP, replaced by minimal answers |
+| `machine.py`, `test_mods.py` | gestures, scenarios |
 
-## Ce qui n'est pas vérifiable ici
+## What cannot be checked here
 
-- Le son : le cœur 1 et le DSP ne sont pas exécutés, on voit seulement les
-  notes qu'ils reçoivent. Un plantage du cœur 1 ne se verrait pas.
-- La charge réelle : les cycles sont approchés (une instruction = un nombre
-  fixe de cycles), donc pas de mesure de vitesse.
-- USB, MIDI DIN, échantillons, formatage de la carte (reste à 99 %), écran
-  PROJECT > LOAD (reste sur « Processing... » ; le projet courant, lui, est
-  bien rechargé à l'allumage).
-- Un export raté (« Fail Export! ») plante à `0x6007_F366` dans l'émulateur,
-  avec ou sans nos mods : défaut de Roland ou de l'émulateur, non tranché.
+- Sound: core 1 and the DSP are not executed, you only see the notes they receive. A crash on core 1
+  would not show.
+- Real load: cycles are approximate (one instruction = a fixed number of cycles), so speed is not
+  measured.
+- USB, MIDI DIN, samples, card formatting (stays at 99%), and the PROJECT > LOAD screen (stays on
+  "Processing..."; the current project does reload at power-on).
+- A failed export ("Fail Export!") crashes at `0x6007_F366` in the emulator, with or without these
+  mods: whether this comes from the firmware or the emulator is not settled.

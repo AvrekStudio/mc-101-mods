@@ -12,7 +12,7 @@ ITCM_IMG = 0x6031279C          # ITCM X est chargée depuis 0x6031_279C + (X - 0
 def img(x): return ITCM_IMG + (x - 0x01000000) if x < 0x60000000 else x
 
 # Crochets bl : (adresse, symbole cible, 'bl', origine). Adresses lues dans le
-# désassemblage (docs/CARTE_SEQUENCEUR.md § Interface). Aucune n'est touchée
+# désassemblage (docs/SEQUENCER_MAP.md (Interface)). Aucune n'est touchée
 # par mc107-0.pat ni par ARP.PAT / CHORD.PAT (vérifié par emu_test.py).
 HOOKS = [
     (0x6006C0F4, 'te_menu_open', 'bl', 'TONE EDIT, ENTER : bl 0x6001_D7F8(écran de l\'entrée)'),

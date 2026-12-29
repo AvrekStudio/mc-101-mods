@@ -1,91 +1,92 @@
-![mc-101-mods](docs/images/banniere.png)
+![mc-101-mods](docs/images/banner.png)
 
 # mc-101-mods
 
-De nouvelles fonctions pour la Roland MC-101 (firmware 1.82) : arpèges et accords par piste,
-moteur euclidien, sidechain, pistes MASTER et HARMONIZER. Les mods se chargent depuis la carte
-SD, par-dessus [MC-107](https://github.com/edco/mc-107), et n'écrivent rien dans la mémoire
-flash de la machine.
+New features for the Roland MC-101 (firmware 1.82): per-track arpeggios and chords, a Euclidean
+engine, sidechain, and MASTER and HARMONIZER tracks. The mods load from the SD card, on top of
+[MC-107](https://github.com/edco/mc-107), and write nothing to the machine's flash memory.
 
 > [!WARNING]
-> **La compatibilité avec tes projets déjà existants n'a pas été recherchée.** Un projet
-> enregistré avant l'installation peut s'ouvrir avec des réglages différents ou ne pas jouer
-> comme avant. Sauvegarde ta carte SD avant d'installer, et pars d'un projet neuf.
+> **Compatibility with your existing projects was not a goal.** A project saved before
+> installing the mods may open with different settings or play differently. Back up your
+> SD card before installing, and start from a new project.
 
-### ➡️ [Installer les mods](INSTALLATION.md)
+### ➡️ [Install the mods](INSTALLATION.md)
 
-![Pages de réglage : ARP, CHORD, SIDECHAIN, EUCLIDIEN, MASTER, HARMONIZER](docs/images/ecrans.png)
+![Settings pages: ARP, CHORD, SIDECHAIN, EUCLIDEAN, MASTER, HARMONIZER](docs/images/screens.png)
 
-*Textes d'écran relevés dans l'émulateur du projet.*
+*Screen text captured in the project's emulator.*
 
-## Les fonctions
+## Features
 
-✅ essayé sur une vraie MC-101 · 🧪 essayé dans l'émulateur, à confirmer sur la machine
+✅ tried on a real MC-101 · 🧪 tried in the emulator, still to be confirmed on the machine
 
-### Pistes tone
+### Tone tracks
 
-| | Fonction | Ce que ça fait |
+| | Feature | What it does |
 |:-:|---|---|
-| ✅ | **ARP par piste** | Motif, vitesse, octaves, HOLD et GATE propres à chaque piste. REC garde tes notes, pas l'arpège. |
-| 🧪 | **CHORD dans la gamme** | Une touche joue l'accord qui convient à la tonalité, avec 53 formes, ou 9 types fixes (MAJ, MIN, SUS2, 7TH, etc.). L'ARP peut l'arpéger. |
-| ✅ | **SIDECHAIN** | Le volume de la piste baisse à chaque coup de kick, avec Depth, Attack et Release. |
-| 🧪 | **Notes longues** | LEN va de 0.25 à 64 pas, et change toutes les notes du pas. |
+| ✅ | **Per-track ARP** | Each track has its own motif, speed, octaves, HOLD and GATE. REC keeps the notes you play, not the arpeggio. |
+| 🧪 | **CHORD in key** | One key plays the chord that fits the scale, with 53 shapes, or 9 fixed types (MAJ, MIN, SUS2, 7TH, etc.). ARP can arpeggiate it. |
+| ✅ | **SIDECHAIN** | The track's volume ducks on every kick, with Depth, Attack and Release. |
+| 🧪 | **Long notes** | LEN goes from 0.25 to 64 steps, and changes every note in the step. |
 
-### Kits drum
+### Drum kits
 
-| | Fonction | Ce que ça fait |
+| | Feature | What it does |
 |:-:|---|---|
-| 🧪 | **Moteur euclidien** | Un par pad : deux générateurs, rotations, OR / XOR / AND / SUB, longueur et vélocité. Tes pas sont gardés et reviennent quand tu le coupes. |
-| 🧪 | **Clavier chromatique** | Joue un pad comme un instrument, puis enregistre la mélodie avec REC ou SEQ. |
-| 🧪 | **Rotation des pas** | Décale un seul pad, un pas à la fois. |
-| 🧪 | **Pads sources du sidechain** | Choisis les pads qui déclenchent le sidechain. Un pad muté ne déclenche rien. |
+| 🧪 | **Euclidean engine** | One per pad: two generators, rotations, OR / XOR / AND / SUB, length and velocity. Your own steps are kept and come back when you turn it off. |
+| 🧪 | **Chromatic keyboard** | Play a pad like an instrument, then record the melody with REC or SEQ. |
+| 🧪 | **Step rotation** | Shift a single pad, one step at a time. |
+| 🧪 | **Sidechain source pads** | Choose which pads trigger the sidechain. A muted pad triggers nothing. |
 
-### Pistes spéciales
+### Special tracks
 
-Une de chaque par projet. Elles ne font aucun son : elles pilotent les autres pistes, depuis
-leurs pas ou au clavier.
+One of each per project. They make no sound: they drive the other tracks, from their steps or
+from the keyboard.
 
-| | Fonction | Ce que ça fait |
+| | Feature | What it does |
 |:-:|---|---|
-| 🧪 | **MASTER** | Transpose les pistes choisies, en demi-tons ou dans une gamme. Jouée au clavier avec des notes courtes, elle est confirmée sur la machine. |
-| 🧪 | **HARMONIZER** | Tu écris ou tiens des accords, et les pistes tone choisies y prennent leurs notes en gardant leur rythme. |
+| 🧪 | **MASTER** | Transposes the tracks you choose, in semitones or within a scale. Playing it from the keyboard over short notes is confirmed on the machine. |
+| 🧪 | **HARMONIZER** | You write or hold chords, and the tone tracks you choose take their notes from them while keeping their rhythm. |
 
-Une note déjà tenue glisse vers sa nouvelle hauteur, sans nouvelle attaque.
+A note that is already held moves to its new pitch without a new attack.
 
-### Au quotidien
+### Everyday use
 
-| | Fonction | Ce que ça fait |
+| | Feature | What it does |
 |:-:|---|---|
-| 🧪 | **SHIFT + 4 encodeurs** | 16 réglages directs par piste tone ou par pad : ADSR, filtre, hauteur, effets, etc. |
-| ✅ | **Arrêt d'urgence** | SHIFT + PROJECT + PLAY coupe tous les sons et arrête la lecture. |
-| ✅ | **Enregistrer en éteignant** | L'interrupteur sur OFF propose d'enregistrer le projet avant l'extinction. |
-| 🧪 | **Choix à l'allumage** | Reprendre le dernier projet ou partir d'un projet vide. |
-| 🧪 | **NEW en lecture** | Une question évite d'arrêter la musique par erreur. |
+| 🧪 | **SHIFT + 4 encoders** | 16 direct settings per tone track or per pad: ADSR, filter, pitch, effects, etc. |
+| ✅ | **Panic** | SHIFT + PROJECT + PLAY cuts all sounds and stops playback. |
+| ✅ | **Save on power-off** | Setting the switch to OFF offers to save the project before shutting down. |
+| 🧪 | **Choice at power-on** | Pick up the last project or start from an empty one. |
+| 🧪 | **NEW during playback** | A question keeps you from stopping the music by mistake. |
 
-Le mode d'emploi de chaque fonction est dans [INSTALLATION.md](INSTALLATION.md#mode-demploi-fonction-par-fonction).
+The [installation guide](INSTALLATION.md#how-to-use-each-feature) explains how to use each feature.
 
-## Bon à savoir
+## Good to know
 
-- Il faut une MC-101 en 1.82 avec MC-107 déjà installé.
-- Le mode CHORD, le Chord Designer et l'arpège d'origine sont remplacés par ceux des mods.
-- La sortie MIDI n'est pas transposée par MASTER ni par HARMONIZER.
-- Pour tout retirer, remets ton ancien `firmware.ini` sur la carte SD.
+- You need an MC-101 on 1.82 with MC-107 already installed.
+- The original CHORD mode, Chord Designer and arpeggiator are replaced by the ones in these mods.
+- MIDI output is not transposed by MASTER or HARMONIZER.
+- To remove everything, put your previous `firmware.ini` back on the SD card.
 
-## Pour les développeurs
+## For developers
 
-| Dossier | Contenu |
+| Folder | Contents |
 |---|---|
-| [`mods/`](mods) | `toneedit` (le socle), `chord` et `arp` : sources C et fichiers `.PAT` |
-| [`emu/`](emu) | une MC-101 virtuelle, sans le son, pour essayer les mods |
-| [`docs/`](docs) | [carte des adresses](docs/CARTE_SEQUENCEUR.md) du séquenceur et de l'interface |
+| [`mods/`](mods) | `toneedit` (the base), `chord` and `arp`: C sources and `.PAT` files |
+| [`emu/`](emu) | a virtual MC-101, without sound, to try the mods |
+| [`docs/`](docs) | [address map](docs/SEQUENCER_MAP.md) of the sequencer and the interface |
 
-Le dépôt ne contient ni firmware Roland, ni ROM, ni clé. L'émulateur et les tests demandent les
-fichiers de ta propre machine : ne les publie pas.
+Comments in the source code are in French.
 
-## Crédits
+This repository contains no Roland firmware, no ROM and no key. The emulator and the tests need
+files from your own machine: do not publish them.
 
-Construit sur [MC-107](https://github.com/edco/mc-107) et
-[mc-101-boot](https://github.com/edco/mc-101-boot) d'edco. Le code qui en dérive garde sa
+## Credits
+
+Built on [MC-107](https://github.com/edco/mc-107) and
+[mc-101-boot](https://github.com/edco/mc-101-boot) by edco. Code derived from them keeps its
 licence, [MPL-2.0](https://www.mozilla.org/MPL/2.0/).
 
-Projet personnel, sans lien avec Roland. À utiliser à tes risques.
+Personal project, not affiliated with Roland. Use at your own risk.
