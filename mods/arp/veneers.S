@@ -1,8 +1,8 @@
-/* Veneers en ITCM libre (0x0104_3200, SDK MC-107 c0-itcm.ld : zone libre
- * 0x0104_30A0..0x0104_FFFF, non touchée par la table de copie 0x602C_9924 ;
- * 0x0104_3100..31FF est pris par ACCORD.PAT). Le code ITCM (0x0101_xxxx,
- * 0x0102_xxxx) ne peut pas atteindre la SDRAM 0x60Fx_xxxx en un bl/b.w.
- * Chaque veneer = ldr.w pc, [pc, #0] ; .word cible (lr de l'appelant conservé). */
+/* Veneers in free ITCM (0x0104_3200, MC-107 SDK c0-itcm.ld: free area
+ * 0x0104_30A0..0x0104_FFFF, not touched by the copy table 0x602C_9924;
+ * 0x0104_3100..31FF was used by the earlier ACCORD.PAT). ITCM code (0x0101_xxxx,
+ * 0x0102_xxxx) cannot reach SDRAM 0x60Fx_xxxx with one bl/b.w.
+ * Each veneer = ldr.w pc, [pc, #0] ; .word target (caller's lr preserved). */
     .syntax unified
     .thumb
     .section .text.veneers, "ax"

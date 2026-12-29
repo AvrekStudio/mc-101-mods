@@ -1,7 +1,7 @@
-/* Petit programme maison (aucun rapport avec Roland) qui sert à valider la
- * machine virtuelle : deux tâches sur PSP qui utilisent le FPU et des blocs
- * IT, changement de tâche par PendSV à chaque SysTick, SVC, IRQ, écran, WFI.
- * Résultats à RES (0x2000_0000), relus par test_vm.py. */
+/* Small home-made program (nothing to do with Roland) used to validate the
+ * virtual machine: two tasks on PSP using the FPU and IT blocks,
+ * task switching by PendSV at every SysTick, SVC, IRQ, screen, WFI.
+ * Results at RES (0x2000_0000), read back by test_vm.py. */
 #include <stdint.h>
 #define R32(a) (*(volatile uint32_t *)(a))
 typedef struct { volatile uint32_t ticks, svc, irq, sum[2], loops[2], fbad, nest; volatile uint32_t stop; } res_t;
@@ -17,7 +17,7 @@ static void lcd(int data, uint8_t b) {
 }
 static void put(uint8_t cmd, const char *t) { lcd(0, cmd); while (*t) lcd(1, *t++); }
 
-/* Somme de Collatz : beaucoup de branches et de blocs IT, résultat connu. */
+/* Collatz sum: many branches and IT blocks, known result. */
 static uint32_t work(uint32_t n) {
     uint32_t s = 0;
     for (uint32_t i = 1; i <= n; i++) for (uint32_t x = i; x != 1; s++) x = x & 1 ? 3 * x + 1 : x / 2;
@@ -25,7 +25,7 @@ static uint32_t work(uint32_t n) {
 }
 static void task(int id) {
     for (;;) {
-        /* s0 et s16 doivent survivre aux changements de tâche */
+        /* s0 and s16 must survive task switches */
         float a = id ? 3.0f : 5.0f, b = id ? 7.0f : 11.0f; uint32_t w;
         __asm__ volatile("vmov.f32 s1, %1\n vmov.f32 s16, %2\n mov r0, %3\n bl work_c\n mov %0, r0\n"
                          "vmov.f32 %1, s16\n" : "=r"(w), "+t"(a) : "t"(b), "r"(300)
@@ -41,7 +41,7 @@ uint32_t work_c(uint32_t n) { return work(n); }
 void systick(void) { RES->ticks++; R32(0xE000ED04) = 1u << 28; }
 void svc_c(uint32_t *f) { if (((uint8_t *)f[6])[-2] == 5 && f[0] < 2) RES->svc++; }
 void irq3(void) { RES->irq++; R32(0xE000E200) = 1u << 4; __asm__ volatile("dsb");
-                  if (RES->nest) RES->nest = 2; }           /* IRQ 4, plus prioritaire : imbriquée */
+                  if (RES->nest) RES->nest = 2; }           /* IRQ 4, higher priority: nested */
 void irq4(void) { RES->nest = 1; }
 uint32_t *sw(uint32_t *sp) { psp[cur] = sp; cur ^= 1; return psp[cur]; }
 __attribute__((naked)) void svc(void) { __asm__("mrs r0, psp\n b svc_c"); }
@@ -58,16 +58,16 @@ void start(void) {
         uint32_t *p = stk[i] + 256;
         *--p = 1u << 24; *--p = (uint32_t)task & ~1u; *--p = 0;     /* xPSR, PC, LR */
         for (int k = 0; k < 4; k++) *--p = 0;
-        *--p = i;                                                   /* r0 = numéro */
+        *--p = i;                                                   /* r0 = number */
         *--p = 0xFFFFFFFD; for (int k = 0; k < 8; k++) *--p = 0;
         psp[i] = p;
     }
-    put(0x80, "MC-101 VIRTUELLE"); put(0xC0, "ECRAN OK");
-    R32(0xE000ED20) = 0x40FF0000u;                                  /* PendSV au plus bas */
+    put(0x80, "MC-101 EMULATED!"); put(0xC0, "LCD: OK!");
+    R32(0xE000ED20) = 0x40FF0000u;                                  /* PendSV at the lowest priority */
     ((volatile uint8_t *)0xE000E400)[3] = 0x60; ((volatile uint8_t *)0xE000E400)[4] = 0x20;
     R32(0xE000E100) = 3u << 3;
     R32(0xE000E014) = 9999; R32(0xE000E018) = 0;
-    /* démarre la tâche 0 : dépile r4-r11, lr puis saute dans la tâche sur PSP */
+    /* starts task 0: pops r4-r11, lr then jumps into the task on PSP */
     cur = 0; uint32_t *p = psp[0] + 9;
     __asm__ volatile("msr psp, %0\n movs r0, #2\n msr control, r0\n isb\n"
                      "movs r0, #7\n ldr r1, =0xE000E010\n str r0, [r1]\n movs r0, #0\n"

@@ -1,7 +1,7 @@
-/* CHORD.PAT : SDRAM libre 0x60FD_0000 (zone de l'ancien ACCORD.PAT, retiré),
- * sous ARP.PAT (0x60FE_xxxx) et le socle (0x60FF_xxxx), au-dessus de MC-107
- * (0x60F8_0000..0x60FC_5F50). En-tête .hdr en tête, à l'adresse fixe lue par
- * le socle (te_shared.h). Pas de code ITCM, aucun crochet. */
+/* CHORD.PAT: free SDRAM 0x60FD_0000,
+ * below ARP.PAT (0x60FE_xxxx) and the base (0x60FF_xxxx), above MC-107
+ * (0x60F8_0000..0x60FC_5F50). Header .hdr first, at the fixed address read by
+ * the base (te_shared.h). No ITCM code, no hook. */
 MEMORY {
   RAM (rwx) : ORIGIN = 0x60FD0000, LENGTH = 0x10000
 }

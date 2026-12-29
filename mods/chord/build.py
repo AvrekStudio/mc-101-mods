@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Construit CHORD.PAT (MC1P v2) depuis chord.elf : uniquement du code et des
-données en zone libre (WriteRaw / Fill), aucun crochet, aucun octet Roland.
+"""Builds CHORD.PAT (MC1P v2) from chord.elf: only code and data
+in the free area (WriteRaw / Fill), no hook, no Roland bytes.
 
-Usage : python3 build.py chord.elf CHORD.PAT
+Usage: python3 build.py chord.elf CHORD.PAT
 """
 import argparse, struct, zlib
 
@@ -21,7 +21,7 @@ def main():
     a = ap.parse_args()
     recs = []
     for name, addr, size, data in sections(a.elf):
-        assert 0x60FD0000 <= addr and addr + size <= 0x60FE0000, f'{name} hors zone libre ({addr:#x})'
+        assert 0x60FD0000 <= addr and addr + size <= 0x60FE0000, f'{name} outside the free area ({addr:#x})'
         if data is None:
             for o in range(0, size, 0xFFFF):
                 recs.append(struct.pack('<IHHI', addr + o, min(0xFFFF, size - o), 2, 0))
@@ -31,7 +31,7 @@ def main():
     body = b''.join(recs)
     pat = b'MC1P' + struct.pack('<HHII', 2, len(recs), 0, zlib.crc32(body) & 0xFFFFFFFF) + body
     open(a.out, 'wb').write(pat)
-    print(f'{a.out} : {len(pat)} o, {len(recs)} enregistrements')
+    print(f'{a.out} : {len(pat)} bytes, {len(recs)} records')
 
 if __name__ == '__main__':
     main()

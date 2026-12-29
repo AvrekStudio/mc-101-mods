@@ -2,7 +2,7 @@ CC = arm-none-eabi-gcc
 CFLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -fno-move-loop-invariants -fno-schedule-insns2 -fno-tree-loop-optimize -fipa-pta -ffreestanding -fno-builtin \
          -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -std=gnu11
 REF ?=
-# mc107-0.pat (carte SD MC-107), pour les tests de cohabitation
+# mc107-0.pat (MC-107 SD card), for the coexistence tests
 MC107 ?=
 ARP ?= ../arp/ARP.PAT
 CHORD ?= ../chord/CHORD.PAT
@@ -24,7 +24,7 @@ TONEEDIT.PAT: toneedit.elf build.py
 clean:
 	rm -f *.o *.elf TONEEDIT.PAT
 
-# Tests émulateur (copie privée de l'application requise)
+# Emulator tests (private copy of the application required)
 test: TONEEDIT.PAT
 	python3 emu_test.py $(REF) TONEEDIT.PAT $(MC107) $(ARP)
 	cd ../chord && $(MAKE) test REF=$(REF) MC107=$(MC107)

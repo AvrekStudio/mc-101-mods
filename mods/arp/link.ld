@@ -1,6 +1,6 @@
-/* ARP.PAT : SDRAM libre 0x60FE_0000 (au-dessus d'ACCORD.PAT 0x60FD_xxxx et de
- * MC-107 0x60F8_0000..0x60FC_5F50) ; veneers en ITCM libre 0x0104_3200
- * (ACCORD.PAT utilise 0x0104_3100..0x0104_31FF). */
+/* ARP.PAT: free SDRAM 0x60FE_0000 (above 0x60FD_xxxx and
+ * MC-107 0x60F8_0000..0x60FC_5F50); veneers in free ITCM 0x0104_3200
+ * (0x0104_3100..0x0104_31FF is left free: used by the earlier ACCORD.PAT). */
 MEMORY {
   RAM  (rwx) : ORIGIN = 0x60FE0000, LENGTH = 0x10000
   ITCM (rwx) : ORIGIN = 0x01043200, LENGTH = 0x100

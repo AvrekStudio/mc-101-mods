@@ -1,14 +1,14 @@
-/* Relais assembleur. */
+/* Assembly relays. */
     .syntax unified
     .thumb
     .text
 
-/* 0x0102_B2F0 : « bl 0x0102_BCEC » dans la boucle des ticks de la piste
- * (0x0102_B21C). r0 = lecteur de notes (P + 0x6C, octet 0 = canal),
- * r1 = tick dans le pas, r4 = objet piste P (callee-saved, intact ;
- * [P + 0x34] = compteur de ticks depuis le départ, 0x0102_B24C..B250).
- * arp_pre marque la piste (tone) avant les note-on de ce tick, puis on
- * appelle la vraie fonction, puis notre horloge d'arpège. */
+/* 0x0102_B2F0: "bl 0x0102_BCEC" in the track's tick loop
+ * (0x0102_B21C). r0 = note player (P + 0x6C, byte 0 = channel),
+ * r1 = tick within the step, r4 = track object P (callee-saved, intact;
+ * [P + 0x34] = tick counter since the start, 0x0102_B24C..B250).
+ * arp_pre marks the (tone) track before this tick's note-ons, then the
+ * real function is called, then our arpeggio clock. */
     .global arp_tick_stub
     .thumb_func
 arp_tick_stub:
@@ -26,12 +26,12 @@ arp_tick_stub:
     pop  {r4, r5, r6, pc}
     .ltorg
 
-/* 0x0102_6F60 : « bl 0x0102_61B0 » (r0 = 5) dans la tâche du séquenceur,
- * boucle 0x0102_6F5E..6F6E : un passage par 96e de noire (drapeau 0x400),
- * 0x0102_61B0 relaie vers 0x6001_AA5C, qui avance de r0 = 5 (en 480e de
- * noire) l'ordonnanceur 0x6031_10D8 (heure en +4, lue par l'arpégiateur
- * Roland 0x6009_2AE2). On appelle la vraie fonction puis notre horloge.
- * r4, r5, r9 de l'appelant sont préservés (convention AAPCS). */
+/* 0x0102_6F60: "bl 0x0102_61B0" (r0 = 5) in the sequencer task,
+ * loop 0x0102_6F5E..6F6E: one pass per 96th of a quarter note (flag 0x400),
+ * 0x0102_61B0 relays to 0x6001_AA5C, which advances by r0 = 5 (in 480ths of a
+ * quarter note) the scheduler 0x6031_10D8 (time at +4, read by the Roland
+ * arpeggiator 0x6009_2AE2). The real function is called, then our clock.
+ * The caller's r4, r5, r9 are preserved (AAPCS convention). */
     .global arp_clk_stub
     .thumb_func
 arp_clk_stub:

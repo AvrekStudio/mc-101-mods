@@ -1,15 +1,15 @@
-"""Liaisons série de la puce (celles que le firmware ouvre en mode UART).
+"""Serial links of the chip (those the firmware opens in UART mode).
 
-Canal n : registres en 0x4002_1000 + n * 0x400 (n < 10), lus dans le pilote
-officiel, routine d'interruption 0x0102_41B4 et envoi 0x0102_423E :
-  +0x04 état des erreurs (bits 11 à 13)     +0x08 donnée (lecture / écriture)
-  +0x14 commande ; en lecture, bit 10 = place pour émettre
-  +0x18 bits 8 à 15 = nombre d'octets reçus en attente
-Interruption de réception : 24 + 4n pour n < 2, 193 + 4n ensuite (même routine,
-calcul inverse du numéro de canal).
+Channel n: registers at 0x4002_1000 + n * 0x400 (n < 10), read in the official
+driver, interrupt routine 0x0102_41B4 and transmission 0x0102_423E:
+  +0x04 error status (bits 11 to 13)     +0x08 data (read / write)
+  +0x14 command; when read, bit 10 = room to transmit
+  +0x18 bits 8 to 15 = number of received bytes waiting
+Receive interrupt: 24 + 4n for n < 2, 193 + 4n after that (same routine,
+channel number computed back).
 
-Canal 4 = processeur de la façade (boutons, pads, molette, voyants) : voir panel.py.
-Canal 7 = écran, traité par mc101vm.Lcd.
+Channel 4 = front panel processor (buttons, pads, wheel, LEDs): see panel.py.
+Channel 7 = screen, handled by mc101vm.Lcd.
 """
 import collections
 BASE = 0x40021000
@@ -30,5 +30,5 @@ class Uart:
         s.sent.append((s.vm.cycles, v & 0xFF))
         if s.on_tx: s.on_tx(v & 0xFF)
     def receive(s, data):
-        """Des octets arrivent sur la liaison."""
+        """Bytes arrive on the link."""
         s.rx.extend(data); s.vm.irq(s.irq)

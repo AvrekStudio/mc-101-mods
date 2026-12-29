@@ -1,9 +1,9 @@
-"""Horloge du tempo : temporisateur 0x4002_5080 (96 tops par noire).
+"""Tempo clock: timer 0x4002_5080 (96 ticks per quarter note).
 
-Mise en route 0x0102_7D9C, réglage du tempo 0x0102_8054, interruption 163
-(0x0102_78B8 : acquitte le bit 14 de +0x90 puis réécrit la période). Le calcul
-de l'officiel (fréquence système / 2 000 000 × durée en µs) donne un compteur
-à SYS_HZ / 2, soit 439 453 à 128 BPM = 4,88 ms.
+Start 0x0102_7D9C, tempo setting 0x0102_8054, interrupt 163
+(0x0102_78B8: acknowledges bit 14 of +0x90 then rewrites the period). The official
+calculation (system frequency / 2,000,000 × duration in µs) gives a counter
+at SYS_HZ / 2, i.e. 439,453 at 128 BPM = 4.88 ms.
 """
 BASE, IRQ = 0x40025000, 163
 

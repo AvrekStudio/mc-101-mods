@@ -1,75 +1,75 @@
 /*
- * Socle TONEEDIT.PAT : ARP et CHORD par piste dans le menu TONE EDIT
+ * TONEEDIT.PAT base: per-track ARP and CHORD in the TONE EDIT menu
  * (MC-101 v1.82 + MC-107).
- * Adresses de l'officiel tirées du désassemblage de la copie privée (CRC Roland
- * 513FC2D9), voir docs/SEQUENCER_MAP.md (Interface). Les crochets et les
- * Write sont posés par build.py (vérifiés par CRC) ; aucun octet Roland ici.
+ * Addresses in the official firmware come from the disassembly of the private
+ * copy (Roland CRC 513FC2D9), see docs/SEQUENCER_MAP.md (Interface). Hooks and
+ * Writes are placed by build.py (checked by CRC); no Roland bytes here.
  *
- * Principe :
- *  - menu TONE EDIT (écran 47) : sa table de 4 entrées {nom, écran} est
- *    remplacée par la nôtre (7 entrées, + ARP, CHORD et SIDECHAIN) ;
- *  - ARP et CHORD ouvrent l'écran à liste générique de NOTE SETTING (écran
- *    40) avec UNE seule page, la nôtre ; NOTE SETTING ouvert normalement ne
- *    garde que sa page PAD EDIT (l'ARP natif est retiré) ;
- *  - les réglages sont rangés dans les 128 paramètres des 16 accords de pads
- *    (groupe 6, n° publics 0x343..0x3C2, sauvés avec le projet par Roland,
- *    inutiles une fois le mode CHORD retiré) : 16 cases par piste. Leur nom,
- *    leur plage et leur texte affiché sont servis par une copie de la table
- *    de fonctions (vtable) de l'objet du groupe 6, où l'on remplace 4 entrées ;
- *  - une copie « miroir » des réglages, à l'adresse fixe 0x60FF_0000
- *    (te_shared.h), est lue par ARP.PAT et CHORD.PAT ;
- *  - retraits : mode CHORD du bouton NOTE, ARP au maintien de NOTE.
+ * Principle:
+ *  - TONE EDIT menu (screen 47): its table of 4 entries {name, screen} is
+ *    replaced by ours (7 entries, + ARP, CHORD and SIDECHAIN);
+ *  - ARP and CHORD open the generic list screen of NOTE SETTING (screen
+ *    40) with ONE page only, ours; NOTE SETTING opened normally keeps
+ *    only its PAD EDIT page (the native ARP is removed);
+ *  - the settings are stored in the 128 parameters of the 16 pad chords
+ *    (group 6, public ids 0x343..0x3C2, saved with the project by Roland,
+ *    useless once CHORD mode is removed): 16 slots per track. Their name,
+ *    range and displayed text are served by a copy of the function
+ *    table (vtable) of the group 6 object, where 4 entries are replaced;
+ *  - a "mirror" copy of the settings, at the fixed address 0x60FF_0000
+ *    (te_shared.h), is read by ARP.PAT and CHORD.PAT;
+ *  - removed: CHORD mode of the NOTE button, ARP when holding NOTE.
  */
 #include <stdint.h>
 #include "te_shared.h"
 
 __attribute__((section(".shared"))) te_shared_t te_shared;
 
-/* ---- fonctions de l'officiel (adresses Thumb, |1) ---------------------- */
-/* Moteur de paramètres : lecture 0x6009_CB2C(groupe, id, -1, 0), écriture
- * 0x6009_CB9C(groupe, id, valeur, -1, [sp] 0) (appels vérifiés dans ARP.PAT
- * et ACCORD.PAT ; param (3, 0) = piste sélectionnée). */
+/* ---- official functions (Thumb addresses, |1) -------------------------- */
+/* Parameter engine: read 0x6009_CB2C(group, id, -1, 0), write
+ * 0x6009_CB9C(group, id, value, -1, [sp] 0) (calls checked in ARP.PAT
+ * and ACCORD.PAT; param (3, 0) = selected track). */
 typedef int  (*get_param_t)(int, int, int, int);
 typedef void (*set_param_t)(int, int, int, int, int);
 #define fw_get_param ((get_param_t)0x6009CB2D)
 #define fw_set_param ((set_param_t)0x6009CB9D)
-/* Demande d'écran 0x6001_D7F8(id) (écrit l'id en 0x602C_AD64). */
+/* Screen request 0x6001_D7F8(id) (writes the id to 0x602C_AD64). */
 typedef void (*screen_t)(int);
 #define fw_screen ((screen_t)0x6001D7F9)
-/* Liste générique à onglets : 0x6006_DB94(widget, pages, nombre de pages)
- * (pages en +0x74, nombre en +0x78 du widget, total des lignes en +0xD0). */
+/* Generic list with tabs: 0x6006_DB94(widget, pages, number of pages)
+ * (pages at +0x74, count at +0x78 of the widget, total of lines at +0xD0). */
 typedef void (*pages_t)(void *, const void *, int);
 #define fw_set_pages ((pages_t)0x6006DB95)
-/* Mode des pads 0x6003_5364(obj, mode) : 3 = NOTE, 4 = CHORD (état écran 55). */
+/* Pad mode 0x6003_5364(obj, mode): 3 = NOTE, 4 = CHORD (screen state 55). */
 typedef void (*padmode_t)(void *, int);
 #define fw_padmode ((padmode_t)0x60035365)
-/* ARP natif ON/OFF : 0x6009_9ED8(pads, on), objet pads 0x6039_38F0
- * (littéral 0x6003_64E0, appel de l'écran ARP en 0x6003_6326). */
+/* Native ARP ON/OFF: 0x6009_9ED8(pads, on), pads object 0x6039_38F0
+ * (literal 0x6003_64E0, call from the ARP screen at 0x6003_6326). */
 typedef void (*arp_sw_t)(void *, int);
 #define fw_arp_sw ((arp_sw_t)0x60099ED9)
 #define PADS      ((void *)0x603938F0)
-/* Index courant du menu TONE EDIT (lu par le dessin 0x6006_BFEC et ENTER
+/* Current index of the TONE EDIT menu (read by the drawing 0x6006_BFEC and ENTER
  * 0x6006_C104). */
 #define MENU_IDX  (*(volatile int32_t *)0x602D15AC)
-/* Table des objets de paramètres par groupe : 0x602C_ADC8[groupe] (288
- * groupes ; dispatch vérifié dans 0x6003_8040..0x6003_8564). Chaque objet
- * commence par un pointeur de vtable. */
+/* Table of parameter objects per group: 0x602C_ADC8[group] (288
+ * groups; dispatch checked in 0x6003_8040..0x6003_8564). Each object
+ * starts with a vtable pointer. */
 #define GROUPS    ((void ***)0x602CADC8)
 
-/* Entrées de la vtable d'un objet de paramètres (vérifiées sur la vtable du
- * groupe 3, 0x6029_8C2C, et du groupe 6, 0x6029_C564 : écrire 0x6007_7034,
- * plage 0x6007_70D0, nom 0x6007_6E50, texte 0x6007_6EA8 ; et les appels du
- * gestionnaire 0x602C_ADC4) :
- *  +0x18 écrire(obj, id, valeur, part)
- *  +0x1C plage(obj, id, int *min, int *max, part)
- *  +0x20 nom(obj, char *out, id)                     (0x6003_804C)
- *  +0x2C texte de la valeur(obj, char *out, id, valeur, [sp] part)
- *        (0x6003_80D0 ; +0x30, +0x34, +0x90, +0x94 y aboutissent) */
+/* Vtable entries of a parameter object (checked on the vtable of
+ * group 3, 0x6029_8C2C, and of group 6, 0x6029_C564: write 0x6007_7034,
+ * range 0x6007_70D0, name 0x6007_6E50, text 0x6007_6EA8; and the calls of the
+ * manager 0x602C_ADC4):
+ *  +0x18 write(obj, id, value, part)
+ *  +0x1C range(obj, id, int *min, int *max, part)
+ *  +0x20 name(obj, char *out, id)                    (0x6003_804C)
+ *  +0x2C text of the value(obj, char *out, id, value, [sp] part)
+ *        (0x6003_80D0; +0x30, +0x34, +0x90, +0x94 lead to it) */
 #define VT_SET   (0x18 / 4)
 #define VT_RANGE (0x1C / 4)
 #define VT_NAME  (0x20 / 4)
 #define VT_TEXT  (0x2C / 4)
-#define VT_GET   (0x08 / 4)            /* +0x08 lire(obj, id, part) (0x6003_839C) */
+#define VT_GET   (0x08 / 4)            /* +0x08 read(obj, id, part) (0x6003_839C) */
 #define VT_WORDS 64
 
 typedef void (*vset_t)(void *, int, int, int);
@@ -85,28 +85,29 @@ static vrange_t o_range;
 static vname_t  o_name;
 static vtext_t  o_text;
 
-/* ---- cases de rangement ---------------------------------------------------- */
-/* Les 128 notes des 16 accords de pads sont dans le GROUPE 6 (objet
- * 0x60A8_FA04 = 0x602C_ADC8[6], vtable 0x6029_C564), pas dans le groupe 3 (qui
- * ne sert que les n° 0..0xCF : base +0x88 = 0, nombre +0x6C = 208). Vérifié :
- *  - lecture 0x6007_6FA4 / écriture 0x6007_7034 du groupe 6 : n° interne
- *    0..130 (nombre +0x6C = 0x83), case de stockage = n° + 0x343 dans le bloc
- *    4 (+0x24 de l'objet), le même que lit le jeu des pads d'accord 0x6009_9F04
- *    (0x343 + 8 × accord + i, bloc 4) ;
- *  - n° public -> interne : vtable +0xA8 = 0x6007_6F9C (id - 0x343), appliqué
- *    par le moteur 0x6009_CB2C / CB9C (0x6003_8374) ; les listes de l'écran
- *    et le gestionnaire 0x602C_ADC4 travaillent, eux, en n° INTERNE.
- * Donc : moteur = (6, PID), lignes de l'écran et vtable = (6, IID). */
+/* ---- storage slots ----------------------------------------------------------- */
+/* The 128 notes of the 16 pad chords are in GROUP 6 (object
+ * 0x60A8_FA04 = 0x602C_ADC8[6], vtable 0x6029_C564), not in group 3 (which
+ * only serves ids 0..0xCF: base +0x88 = 0, count +0x6C = 208). Checked:
+ *  - read 0x6007_6FA4 / write 0x6007_7034 of group 6: internal id
+ *    0..130 (count +0x6C = 0x83), storage slot = id + 0x343 in block
+ *    4 (+0x24 of the object), the same one read when chord pads are played,
+ *    0x6009_9F04 (0x343 + 8 × chord + i, block 4);
+ *  - public id -> internal id: vtable +0xA8 = 0x6007_6F9C (id - 0x343), applied
+ *    by the engine 0x6009_CB2C / CB9C (0x6003_8374); the screen lists
+ *    and the manager 0x602C_ADC4 work with INTERNAL ids.
+ * So: engine = (6, PID), screen lines and vtable = (6, IID). */
 #define GRP      6
-#define PID0     0x343            /* « CHORDSET1 Note1 » (table des noms 0x601E_5FE0) */
-#define NSLOT    16               /* 16 accords × 8 notes = 128 = 8 pistes × 16 */
+#define PID0     0x343            /* "CHORDSET1 Note1" (name table 0x601E_5FE0) */
+#define NSLOT    16               /* 16 chords × 8 notes = 128 = 8 tracks × 16 */
 #define IID(t, k) (NSLOT * (t) + (k))
 #define PID(t, k) (PID0 + IID(t, k))
 enum { K_MAGIC, K_ARP, K_MOTIF, K_VAR, K_OCT, K_HOLD, K_GATE,
        K_CHORD, K_KEY, K_SCALE, K_TYPE, K_SPREAD,
        K_SC, K_SCDEPTH, K_SCATT, K_SCREL, K_N };       /* sidechain */
-/* Case K_SC : SC_OFF ou SC_OFF + 1 (ON). Toute autre valeur : les 4 réglages du sidechain y prennent leurs valeurs par défaut, sans
- * toucher à ceux d'ARP et de CHORD (SLOT_MAGIC inchangé). */
+/* Slot K_SC: SC_OFF or SC_OFF + 1 (ON). Any other value: the 4 sidechain
+ * settings take their default values there, without
+ * touching those of ARP and CHORD (SLOT_MAGIC unchanged). */
 #define SC_OFF   100
 #define SLOT_MAGIC 0x5A
 
@@ -124,9 +125,9 @@ static const char *const var_s[12] = { "1/4", "1/8", "1/4T", "1/16", "1/8T",
     "1/32", "1/4x2", "1/8x2", "1/4Tx2", "1/16x2", "1/8Tx2", "1/32x2" };
 static const char *const note_s[12] = { "C", "C#", "D", "D#", "E", "F", "F#",
     "G", "G#", "A", "A#", "B" };
-/* Gammes du Chord Designer, dans l'ordre de la liste du supplément Roland
- * (« List of scales (when KEY is C) », MC-101_update_eng09 p. 19) : masque des
- * 12 demi-tons à partir de C (bit 0 = C). */
+/* Scales of the Chord Designer, in the order of the list in the Roland supplement
+ * ("List of scales (when KEY is C)", MC-101_update_eng09 p. 19): mask of the
+ * 12 semitones starting from C (bit 0 = C). */
 static const char *const scale_s[34] = { "Chromatic", "Minor", "Major",
     "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian", "MinPenta",
     "MinBlues", "BebopMin", "HarmMinor", "MelMinor", "MajPenta", "MajBlues",
@@ -137,10 +138,10 @@ static const uint16_t scale_m[34] = { 0xFFF, 0x5AD, 0xAB5, 0x6AD, 0x5AB,
     0xAD5, 0x6B5, 0x56B, 0x4A9, 0x4E9, 0x6BD, 0x9AD, 0xAAD, 0x295, 0x29D,
     0xBB5, 0x55B, 0x555, 0xB6D, 0x6DB, 0x9CD, 0x6CD, 0x57B, 0x9B3, 0xAD3,
     0x9D3, 0x9CB, 0x575, 0x4A5, 0x8D1, 0x18B, 0x18D, 0x1A3, 0x8B1 };
-/* SPREAD : degrés après la fondamentale, codés 0xabc (0 = pas de
- * note). D'abord 8 formes simples à 2 ou 3 notes (1-3-5, 1-2-5... : le manuel du
- * Digitone II, p. 26, montre ces deux-là), puis les 45 formes à 4 notes du
- * Chord Designer (table 0x6021_EC0C, 32 o par entrée). */
+/* SPREAD: degrees after the root, coded 0xabc (0 = no
+ * note). First 8 simple shapes of 2 or 3 notes (1-3-5, 1-2-5...: the Digitone II
+ * manual, p. 26, shows those two), then the 45 four-note shapes of the
+ * Chord Designer (table 0x6021_EC0C, 32 bytes per entry). */
 #define N_SPREAD 53
 static const uint16_t spread_d[N_SPREAD] = {
     0x500, 0x350, 0x250, 0x450, 0x360, 0x370, 0x580, 0x590,
@@ -149,7 +150,7 @@ static const uint16_t spread_d[N_SPREAD] = {
     0x356, 0x357, 0x358, 0x359, 0x367, 0x368, 0x369, 0x378, 0x379, 0x456,
     0x457, 0x458, 0x459, 0x467, 0x468, 0x469, 0x478, 0x479, 0x567, 0x568,
     0x569, 0x578, 0x579, 0x678, 0x679 };
-/* TYPE, quand SCALE = Chromatic : demi-tons, codés 0xabc comme ci-dessus. */
+/* TYPE, when SCALE = Chromatic: semitones, coded 0xabc as above. */
 #define N_TYPE 9
 static const char *const type_s[N_TYPE] = { "MAJ", "MIN", "SUS2", "SUS4",
     "7TH", "MIN7", "MAJ7", "DIM", "AUG" };
@@ -167,12 +168,12 @@ static void sint(char *d, int v, int plus)
     *d = 0;
 }
 
-/* ---- miroir ------------------------------------------------------------------ */
-/* Accord d'une note : écarts en demi-tons depuis la note jouée, qui est
- * toujours la fondamentale ; rend le nombre de notes. pc = hauteur 0..11 de la
- * note (0 = C). SCALE = Chromatic : l'accord TYPE, le même partout. Sinon degré
- * n = n-ième note en montant dans la gamme KEY + SCALE depuis la note jouée ;
- * une note hors de la gamme compte comme degré 1, les autres restent dedans. */
+/* ---- mirror ------------------------------------------------------------------ */
+/* Chord of a note: intervals in semitones from the note played, which is
+ * always the root; returns the number of notes. pc = pitch 0..11 of the
+ * note (0 = C). SCALE = Chromatic: the TYPE chord, the same everywhere. Otherwise
+ * degree n = n-th note going up the KEY + SCALE scale from the note played;
+ * a note outside the scale counts as degree 1, the others stay inside. */
 int te_chord_calc(int key, int scale, int spread, int type, int pc, int8_t *iv)
 {
     int n = 1, deg = 1, up = 0;
@@ -185,7 +186,7 @@ int te_chord_calc(int key, int scale, int spread, int type, int pc, int8_t *iv)
         int x = d >> sh & 15;
         if (!x) break;
         if (!scale) up = x;
-        else while (deg < x)                      /* degrés croissants : on continue de monter */
+        else while (deg < x)                      /* rising degrees: keep going up */
             deg += scale_m[scale] >> ((pc + ++up - key + 12) % 12) & 1;
         iv[n++] = (int8_t)up;
     }
@@ -208,13 +209,13 @@ static void mirror_one(int t, int k, int v)
     s->gen++;
 }
 
-static int8_t val[TE_NTRK][K_N];       /* valeurs connues (pour l'accord) */
+static int8_t val[TE_NTRK][K_N];       /* known values (for the chord) */
 
-static int8_t items_trk = -1;          /* piste montrée par les pages ARP, CHORD, SIDECHAIN */
+static int8_t items_trk = -1;          /* track shown by the ARP, CHORD, SIDECHAIN pages */
 static void chord_line(int t);
 
-/* Table des 12 accords de la piste (un par hauteur). Refaite seulement si un de
- * ses réglages a changé : reload_one passe ici sans arrêt. */
+/* Table of the 12 chords of the track (one per pitch). Rebuilt only if one of
+ * its settings has changed: reload_one comes through here all the time. */
 static void chord_update(int t)
 {
     static int8_t seen[TE_NTRK][5];
@@ -226,28 +227,28 @@ static void chord_update(int t)
         int8_t iv[TE_NCH];
         int n = te_chord_calc(o[0], o[1], o[3], o[2], pc, iv);
         for (int j = 0; j < n; j++) te_shared.ch_iv[t][pc][j] = iv[j];
-        te_shared.ch_n[t] = (int8_t)n;            /* même nombre pour les 12 */
+        te_shared.ch_n[t] = (int8_t)n;            /* same count for all 12 */
     }
     if (t == items_trk) chord_line(t);
 }
 
-/* Piste MASTER : ses 16 cases ont un autre sens, dit par la case 0. */
+/* MASTER track: its 16 slots have another meaning, told by slot 0. */
 #define M_MAGIC  0x4D
 enum { M_SCALE = 1, M_KEY, M_STYLE, M_SPEED, M_T1, M_N = M_T1 + TE_NTRK };
 static const int8_t m_max[M_N] = { 127, 33, 11, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1 };
 static const char *const m_name[M_T1] = { "Init", "Scale", "Key", "Note Style", "Speed" };
 static const char *const m_speed_s[5] = { "1", "1/2", "1/4", "1/8", "1/16" };
 
-/* Piste HARMONIZER : même principe, autre marque. */
+/* HARMONIZER track: same principle, another mark. */
 #define H_MAGIC  0x48
 enum { H_MODE = 1, H_OCT, H_T1, H_N = H_T1 + TE_NTRK };
 static const int8_t h_max[H_N] = { 127, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1 };
 static const char *const h_name[H_T1] = { "Init", "Mode", "Max Octave" };
 
-/* Les 2 pistes spéciales : SP_M = MASTER, SP_H = HARMONIZER. */
+/* The 2 special tracks: SP_M = MASTER, SP_H = HARMONIZER. */
 enum { SP_M, SP_H, SP_NB };
-static volatile int8_t sp_trk[SP_NB] = { -1, -1 };          /* leur piste, -1 = aucune */
-static volatile int8_t sp_val[SP_NB][M_N];                  /* leurs réglages */
+static volatile int8_t sp_trk[SP_NB] = { -1, -1 };          /* their track, -1 = none */
+static volatile int8_t sp_val[SP_NB][M_N];                  /* their settings */
 static const uint8_t sp_n[SP_NB] = { M_N, H_N }, sp_t1[SP_NB] = { M_T1, H_T1 };
 static const uint8_t sp_magic[SP_NB] = { M_MAGIC, H_MAGIC };
 static const int8_t *const sp_max[SP_NB] = { m_max, h_max };
@@ -267,21 +268,21 @@ static void store(int t, int k, int v)
     if (k >= K_KEY && k <= K_SPREAD) chord_update(t);
 }
 
-#define fw_trk_type  ((int8_t (*)(int))0x0102CAFD)      /* 0 = tone, 1 = drum, -1 = vide */
+#define fw_trk_type  ((int8_t (*)(int))0x0102CAFD)      /* 0 = tone, 1 = drum, -1 = empty */
 
-/* Piste drum : elle ne se sert ni d'ARP, ni de CHORD, ni de SIDECHAIN ;
- * ses 16 cases disent quels pads déclenchent le sidechain (case n = pad n + 1).
- * PS_OFF et PS_ON sont hors des plages d'une piste tone et différents de
- * SLOT_MAGIC : une piste qui change de type reprend ses valeurs par défaut. */
+/* Drum track: it uses neither ARP, nor CHORD, nor SIDECHAIN;
+ * its 16 slots say which pads trigger the sidechain (slot n = pad n + 1).
+ * PS_OFF and PS_ON are outside the ranges of a tone track and different from
+ * SLOT_MAGIC: a track that changes type gets its default values back. */
 #define PS_OFF   110
 #define PS_ON    111
 static volatile uint16_t pad_src[TE_NTRK];              /* bit n = pad n + 1 */
 
-/* Pads mutés : piste tenue + pad (« Mute Pad:9 »). Relevé dans
- * l'émulateur : 0x6009_CB9C(7, 0x3E6 + pad, 0/1, piste, 0), appel 0x6009_C78C. En
- * lecture, l'officiel n'envoie déjà plus les notes d'un pad muté ; ce masque sert
- * au pad frappé à la main. Relu toutes les 50 ms (te_ui_tick), là seulement où
- * une source est choisie. */
+/* Muted pads: hold the track + pad ("Mute Pad:9"). Observed in the
+ * emulator: 0x6009_CB9C(7, 0x3E6 + pad, 0/1, track, 0), call 0x6009_C78C. During
+ * playback, the official firmware already stops sending the notes of a muted pad;
+ * this mask is for pads hit by hand. Read again every 50 ms (te_ui_tick), only
+ * where a source is chosen. */
 #define PAD_MUTE(p) (0x3E6 + (p))
 static volatile uint16_t pad_mute[TE_NTRK];
 
@@ -303,23 +304,23 @@ static void mutes_read(void)
     }
 }
 
-static int slot(int t, int k)          /* réglage relu, ou défaut s'il est hors plage */
+static int slot(int t, int k)          /* setting read back, or default if out of range */
 {
     int v = fw_get_param(GRP, PID(t, k), -1, 0);
     return (v < k_min[k] || v > k_max[k]) ? k_def[k] : v;
 }
 
-static int sc_known(int t)             /* sidechain déjà réglé dans ce projet ? */
+static int sc_known(int t)             /* sidechain already set in this project? */
 {
     int v = fw_get_param(GRP, PID(t, K_SC), -1, 0);
     return v == SC_OFF || v == SC_OFF + 1;
 }
 
-/* Relit les 8 pistes. Une piste dont la case 0 n'est pas SLOT_MAGIC (projet
- * neuf, ou fait sans le mod) prend les valeurs par défaut dans le miroir, sans
- * rien écrire : on n'écrit ses cases qu'à l'ouverture de la page (init_track),
- * pour ne pas envoyer d'un coup ~100 écritures au moteur de paramètres. */
-static int raw_sp(int t)               /* SP_M, SP_H ou -1, lu dans le projet */
+/* Reads the 8 tracks again. A track whose slot 0 is not SLOT_MAGIC (new
+ * project, or made without the mod) takes the default values in the mirror, without
+ * writing anything: its slots are only written when the page is opened (init_track),
+ * so as not to send ~100 writes at once to the parameter engine. */
+static int raw_sp(int t)               /* SP_M, SP_H or -1, read from the project */
 {
     int v = fw_trk_type(t) == 0 ? fw_get_param(GRP, PID(t, K_MAGIC), -1, 0) : -1;
     return v == M_MAGIC ? SP_M : v == H_MAGIC ? SP_H : -1;
@@ -329,7 +330,7 @@ static void reload_one(int t)
 {
     if (is_drum(t)) {
         for (int i = 0; i < SP_NB; i++) if (sp_trk[i] == t) sp_trk[i] = -1;
-        uint16_t m = 0;                             /* écrit d'un coup : lu par d'autres tâches */
+        uint16_t m = 0;                             /* written in one go: read by other tasks */
         for (int p = 0; p < NSLOT; p++)
             if (fw_get_param(GRP, PID(t, p), -1, 0) == PS_ON) m |= (uint16_t)(1u << p);
         pad_src[t] = m;
@@ -364,10 +365,10 @@ static void reload_all(void)
     te_shared.magic = TE_MAGIC;
 }
 
-/* Écrit les valeurs par défaut d'une piste jamais réglée (16 écritures, ou). */
+/* Writes the default values of a track never set before (16 writes, or). */
 static void init_track(int t)
 {
-    if (fw_trk_type(t) != 0 || raw_sp(t) >= 0) return;   /* les cases d'une drum sont ses pads */
+    if (fw_trk_type(t) != 0 || raw_sp(t) >= 0) return;   /* the slots of a drum track are its pads */
     int old = fw_get_param(GRP, PID(t, K_MAGIC), -1, 0) == SLOT_MAGIC;
     if (old && sc_known(t)) return;
     for (int k = old ? K_SC : 1; k < K_N; k++) {
@@ -377,7 +378,7 @@ static void init_track(int t)
     if (!old) fw_set_param(GRP, PID(t, K_MAGIC), SLOT_MAGIC, -1, 0);
 }
 
-/* Piste drum, à l'ouverture de PAD EDIT : cases encore jamais réglées à OFF. */
+/* Drum track, when PAD EDIT opens: slots never set yet go to OFF. */
 static void init_pads(int t)
 {
     for (int p = 0; p < NSLOT; p++) {
@@ -386,10 +387,10 @@ static void init_pads(int t)
     }
 }
 
-static uint8_t quiet;                  /* passages sans relecture après une écriture */
-static uint8_t quiet_ui, reload_t;     /* idem pour te_ui_tick (pas de 50 ms) ; piste à relire */
+static uint8_t quiet;                  /* passes without reading back after a write */
+static uint8_t quiet_ui, reload_t;     /* same for te_ui_tick (50 ms steps); track to read again */
 
-/* ---- vtable du groupe 6 (n° internes) --------------------------------------------------- */
+/* ---- vtable of group 6 (internal ids) --------------------------------------------------- */
 static int ours(int id, int *t, int *k)
 {
     int r = id;
@@ -398,8 +399,8 @@ static int ours(int id, int *t, int *k)
     return *k < K_N && (*k > K_MAGIC || is_drum(*t));
 }
 
-/* EUCL EDIT : lignes n° EC_ID0 + réglage, au-delà des 131 n° de Roland ;
- * lues et écrites dans le clip (voir « Moteur euclidien » plus bas). */
+/* EUCL EDIT: lines with id EC_ID0 + setting, beyond Roland's 131 ids;
+ * read and written in the clip (see "Euclidean engine" below). */
 #define EC_ID0   0x100
 enum { EC_ON, EC_P1, EC_R1, EC_P2, EC_R2, EC_RALL, EC_OP, EC_LEN, EC_VEL, EC_N };
 static int  ec_ui_get(int k);
@@ -492,8 +493,8 @@ static void v_text(void *o, char *out, int id, int v, int part)
     }
 }
 
-/* Remplace la vtable de l'objet du groupe 6 par notre copie (une fois, et de
- * nouveau si un projet rechargé avait reconstruit l'objet). */
+/* Replaces the vtable of the group 6 object with our copy (once, and
+ * again if a reloaded project had rebuilt the object). */
 static void install(void)
 {
     void **obj = GROUPS[GRP];
@@ -509,21 +510,21 @@ static void install(void)
     *obj = te_vt;
 }
 
-/* ---- menu et pages ------------------------------------------------------------ */
+/* ---- menu and pages ------------------------------------------------------------ */
 typedef struct { const char *name; int32_t screen; } menu_t;
-/* 4 entrées d'origine (noms de l'officiel par leur adresse : 0x602B_8F20
- * « SETTING », 0x602C_4470 « PARTIAL », 0x602C_4084 « MULTI FX »,
- * 0x602C_3FB4 « SAMPLE EDIT » ; écrans 0x32, 0x62, 0x3B, 0x5D, lus dans la
- * table d'origine 0x6021_E344), puis les nôtres vers l'écran 40 (0x28). */
+/* 4 original entries (names of the official firmware by their address: 0x602B_8F20
+ * "SETTING", 0x602C_4470 "PARTIAL", 0x602C_4084 "MULTI FX",
+ * 0x602C_3FB4 "SAMPLE EDIT"; screens 0x32, 0x62, 0x3B, 0x5D, read in the
+ * original table 0x6021_E344), then ours, to screen 40 (0x28). */
 #define SCR_NOTESET 0x28
-#define SCR_TEMENU  0x2D               /* menu TONE EDIT (relevé dans l'émulateur, SHIFT+SOUND) */
+#define SCR_TEMENU  0x2D               /* TONE EDIT menu (observed in the emulator, SHIFT+SOUND) */
 const menu_t te_menu[7] = {
     { (const char *)0x602B8F20, 0x32 }, { (const char *)0x602C4470, 0x62 },
     { (const char *)0x602C4084, 0x3B }, { (const char *)0x602C3FB4, 0x5D },
     { "ARP", SCR_NOTESET }, { "CHORD", SCR_NOTESET },
     { "SIDECHAIN", SCR_NOTESET } };
 
-typedef struct {                       /* ligne de la liste générique, 28 o */
+typedef struct {                       /* line of the generic list, 28 bytes */
     int32_t group, id, part;
     int16_t ro, type;
     void *cb;
@@ -539,11 +540,11 @@ static page_t arp_page   = { arp_items, 6, "ARP EDIT:" };
 static page_t chord_page = { chord_items, 4, "CHORD EDIT:" };
 static page_t sc_page    = { sc_items, 4, "SIDECHAIN:" };
 
-static item_t ms_items[M_N - 2];        /* MASTER : 4 réglages + les 7 autres pistes ; HARMONIZER */
+static item_t ms_items[M_N - 2];        /* MASTER: 4 settings + the 7 other tracks; HARMONIZER */
 static page_t ms_page    = { ms_items, M_N - 2, "MASTER:" };
 
-static int8_t own_page;                /* l'écran 40 montre une de nos pages (posé par te_pages) */
-static int8_t mode;                    /* 1 = ARP, 2 = CHORD, 3 = SIDECHAIN, 4 = MASTER ou HARMONIZER, à l'ouverture */
+static int8_t own_page;                /* screen 40 shows one of our pages (set by te_pages) */
+static int8_t mode;                    /* 1 = ARP, 2 = CHORD, 3 = SIDECHAIN, 4 = MASTER or HARMONIZER, when opened */
 static uint8_t poll_n;
 
 static int cur_track(void)
@@ -552,14 +553,14 @@ static int cur_track(void)
     return (t >= 0 && t < TE_NTRK) ? t : 0;
 }
 
-/* 4e ligne de CHORD : Spread, ou Type quand la gamme est Chromatic. */
+/* 4th line of CHORD: Spread, or Type when the scale is Chromatic. */
 static void chord_line(int t)
 {
     chord_items[3].id = IID(t, val[t][K_SCALE] ? K_SPREAD : K_TYPE);
 }
 
-/* Les lignes visent les cases de la piste sélectionnée ; relu à l'ouverture et
- * à chaque rafraîchissement (changement de piste). */
+/* The lines point at the slots of the selected track; updated on opening and
+ * on every refresh (track change). */
 static void items_fill(int t)
 {
     for (int i = 0; i < 6; i++) {
@@ -575,8 +576,8 @@ static void items_fill(int t)
     items_trk = (int8_t)t;
 }
 
-/* Piste MASTER ou HARMONIZER : le menu TONE EDIT est remplacé par sa page (ms_tick, 50 ms).
- * HARMONIZER n'agit pas sur les pistes drum : elles ne sont pas dans sa liste. */
+/* MASTER or HARMONIZER track: the TONE EDIT menu is replaced by its page (ms_tick, 50 ms).
+ * HARMONIZER does not act on drum tracks: they are not in its list. */
 static int ms_open(void)
 {
     install(); reload_all();
@@ -594,8 +595,8 @@ static int ms_open(void)
     return 1;
 }
 
-/* Crochet : « bl 0x6001_D7F8 » en 0x6006_C0F4 (ENTER du menu TONE EDIT,
- * id = écran de l'entrée choisie, lu dans la table en 0x6006_C0C0). */
+/* Hook: "bl 0x6001_D7F8" at 0x6006_C0F4 (ENTER in the TONE EDIT menu,
+ * id = screen of the chosen entry, read in the table at 0x6006_C0C0). */
 void te_menu_open(int id)
 {
     int i = MENU_IDX;
@@ -606,8 +607,8 @@ void te_menu_open(int id)
     fw_screen(id);
 }
 
-/* Crochet : « bl 0x6006_DB94 » en 0x6004_E706 (création de l'écran NOTE
- * SETTING, 0x6004_E668 : pages 0x6021_BDE8, 2 pages PAD EDIT et ARP EDIT). */
+/* Hook: "bl 0x6006_DB94" at 0x6004_E706 (creation of the NOTE
+ * SETTING screen, 0x6004_E668: pages 0x6021_BDE8, 2 pages PAD EDIT and ARP EDIT). */
 void te_pages(void *w, const void *pages, int n)
 {
     (void)n;
@@ -616,27 +617,27 @@ void te_pages(void *w, const void *pages, int n)
     else if (mode == 2) fw_set_pages(w, &chord_page, 1);
     else if (mode == 3) fw_set_pages(w, &sc_page, 1);
     else if (mode == 4) fw_set_pages(w, &ms_page, 1);
-    else                fw_set_pages(w, pages, 1);      /* PAD EDIT seul */
+    else                fw_set_pages(w, pages, 1);      /* PAD EDIT only */
     mode = 0;
 }
 
-/* ---- PAD EDIT : ligne SidechainSrc ----------------------------------
- * PAD EDIT (création 0x6004_E068..E168) donne ses pages à la même liste
- * générique : « bl 0x6006_DB94(liste, pages, n) » en 0x6004_E132, table de
- * MC-107 (0x60FC_1000, 11 pages). Page 0 = 13 lignes (0x602D_1118), groupe
- * 0xF1, n° 3 Level, 4 Pan, puis 5 Delay Send. On donne des copies, avec notre
- * ligne après Pan ; si la page n'a pas cette forme, on ne change rien.
- * Le champ +0x10 d'une ligne, s'il n'est pas nul, est une fonction qui rend la
- * vraie ligne (0x6006_DE04..DE12, « blx r1 ») : src_item vise ainsi toujours le
- * pad affiché. Pad affiché : 0x6003_31E0(0x60A8_F46C, 99, 0), comme l'écran en
+/* ---- PAD EDIT: SidechainSrc line ----------------------------------
+ * PAD EDIT (creation 0x6004_E068..E168) gives its pages to the same generic
+ * list: "bl 0x6006_DB94(list, pages, n)" at 0x6004_E132, table of
+ * MC-107 (0x60FC_1000, 11 pages). Page 0 = 13 lines (0x602D_1118), group
+ * 0xF1, id 3 Level, 4 Pan, then 5 Delay Send. We give copies, with our
+ * line after Pan; if the page does not have this shape, nothing is changed.
+ * The +0x10 field of a line, if not null, is a function that returns the
+ * real line (0x6006_DE04..DE12, "blx r1"): src_item thus always points at the
+ * displayed pad. Displayed pad: 0x6003_31E0(0x60A8_F46C, 99, 0), like the screen at
  * 0x6004_E08A. */
 #define fw_ui_state  ((int (*)(void *, int, int))0x600331E1)
-#define UI_STATE     ((void *)0x60A8F46C)               /* littéral 0x6004_E174 */
+#define UI_STATE     ((void *)0x60A8F46C)               /* literal 0x6004_E174 */
 #define PE_PAGES     16
 #define PE_ITEMS     13
 static page_t pe_pages[PE_PAGES];
 static item_t pe_items[PE_ITEMS + 1], src_line;
-static item_t ec_items[EC_N];                           /* page EUCL EDIT */
+static item_t ec_items[EC_N];                           /* EUCL EDIT page */
 
 static item_t *src_item(void)
 {
@@ -658,17 +659,17 @@ void te_pad_pages(void *w, const void *pages, int n)
     install();
     init_pads(cur_track());
     for (int i = 0; i < n; i++) pe_pages[i ? i + 1 : 0] = pg[i];
-    for (int i = 0; i < EC_N; i++) {                /* 2e page : EUCL EDIT */
+    for (int i = 0; i < EC_N; i++) {                /* 2nd page: EUCL EDIT */
         ec_items[i] = it[1]; ec_items[i].cb = 0;
         ec_items[i].group = GRP; ec_items[i].id = EC_ID0 + i;
         ec_items[i].str = ec_name[i];
     }
     pe_pages[1].items = ec_items; pe_pages[1].n = EC_N; pe_pages[1].title = "EUCL EDIT:";
     for (int i = 0; i < PE_ITEMS; i++) pe_items[i < 2 ? i : i + 1] = it[i];
-    pe_items[2] = it[1];                            /* mêmes champs d'affichage que Pan */
+    pe_items[2] = it[1];                            /* same display fields as Pan */
     pe_items[2].group = GRP;
     pe_items[2].id = src_item()->id;
-    pe_items[2].str = "SidechainSrc";               /* ici le nom vient de la ligne, pas de v_name */
+    pe_items[2].str = "SidechainSrc";               /* here the name comes from the line, not from v_name */
     pe_items[2].cb = (void *)src_item;
     src_line = pe_items[2]; src_line.cb = 0;
     pe_pages[0].items = pe_items;
@@ -676,38 +677,38 @@ void te_pad_pages(void *w, const void *pages, int n)
     fw_set_pages(w, pe_pages, n + 1);
 }
 
-/* ---- SHIFT + 4 boutons : réglages de la piste sélectionnée ---------
- * SHIFT tenu, piste tone sélectionnée, les boutons
- * SOUND, FILTER, MOD, FX règlent Cutoff, Resonance, Delay Send, Rev Send de
- * CETTE piste ; rien ne bouge tant que la position du bouton n'a pas rejoint
- * la valeur en place (même règle que le Knob Mode CATCH de Roland).
+/* ---- SHIFT + 4 knobs: settings of the selected track ---------
+ * SHIFT held, tone track selected, the SOUND, FILTER,
+ * MOD, FX knobs set Cutoff, Resonance, Delay Send, Rev Send of
+ * THIS track; nothing moves until the knob position has reached
+ * the current value (same rule as Roland's Knob Mode CATCH).
  *
- * Chemin de Roland (relevé dans l'émulateur, bouton par bouton) :
- *  - son : 0x0102_4F0C (ITCM) range la nouvelle position ; SHIFT tenu, il
- *    n'écrit rien et remet à 0 l'état CATCH du bouton (0x0102_50D4) : au
- *    relâchement, CATCH attend donc à nouveau d'avoir rejoint la valeur ;
- *  - écran : 0x6003_6940(obj, bouton 7..10, position 0..255). SHIFT tenu
- *    (0x6001_CBD8(0), en 0x6003_6B90), il ne fait qu'afficher la valeur :
- *    texte par « bl 0x6009_CF48 » en 0x6003_6BA4, puis titre « TRACK r5+1 »
- *    et affichage 500 ms (0x6009_6298). r9 = position, r5 = piste.
- * Crochet : ce « bl » en 0x6003_6BA4, via te_shift_knob ci-dessous. STEP EDIT a
- * son propre gestionnaire (0x6006_BDD4..) et n'est pas concerné.
+ * Roland's path (observed in the emulator, knob by knob):
+ *  - sound: 0x0102_4F0C (ITCM) stores the new position; with SHIFT held, it
+ *    writes nothing and resets the CATCH state of the knob (0x0102_50D4): on
+ *    release, CATCH therefore waits again until the value is reached;
+ *  - screen: 0x6003_6940(obj, knob 7..10, position 0..255). With SHIFT held
+ *    (0x6001_CBD8(0), at 0x6003_6B90), it only displays the value:
+ *    text through "bl 0x6009_CF48" at 0x6003_6BA4, then title "TRACK r5+1"
+ *    and 500 ms display (0x6009_6298). r9 = position, r5 = track.
+ * Hook: this "bl" at 0x6003_6BA4, through te_shift_knob below. STEP EDIT has
+ * its own handler (0x6006_BDD4..) and is not affected.
  *
- * Réglage : même appel que Roland pour un bouton affecté (0x6009_D2EC) :
- *  0x6009_CC14(obj, piste) -> banque en cours (piste ou clip), < 0 si aucune
- *  0x6009_D61C(obj, piste, banque, n°, [sp] valeur, [sp+4] 1 = mémoriser)
- * Lecture comme en 0x6009_CEDC..CF06 : ouvrir 0x6001_9F5E(ctx, 0x6039_4A08,
- *  groupe de la piste, banque, [sp] 0), lire 0x6001_9F68(ctx, n°), fermer
- *  0x6001_9F72(ctx). Groupe = table u16 0x600B_10CC[piste * 2].
- * Numéros : 0x4FF Cutoff, 0x500 Resonance (-64..63), 0x509 Delay Send, 0x50A
- *  Rev Send (0..127), lus dans les tables de noms 0x601E_A0E4 et de plages
- *  0x601D_1ACC (20 octets : min en +4, max en +8).
- * Texte : nom 0x6009_EDE0(out, n°), valeur 0x6009_EDF0(out, n°, valeur) ;
- * mise à l'échelle 0x6002_F624(position 0..127, min, max). */
-#define KNB       ((void *)0x6039370C)          /* littéral 0x6003_6BF8 */
-#define KNB_DB    ((void *)0x60394A08)          /* littéral 0x6009_CF34 */
-#define KNB_GRP   ((const uint16_t *)0x600B10CC) /* littéral 0x6009_CF44 */
-#define KNB_RANGE ((const int32_t *)0x601D1ACC) /* littéral 0x6009_EE74 */
+ * Setting: same call as Roland for an assigned knob (0x6009_D2EC):
+ *  0x6009_CC14(obj, track) -> current bank (track or clip), < 0 if none
+ *  0x6009_D61C(obj, track, bank, id, [sp] value, [sp+4] 1 = store)
+ * Read as in 0x6009_CEDC..CF06: open 0x6001_9F5E(ctx, 0x6039_4A08,
+ *  group of the track, bank, [sp] 0), read 0x6001_9F68(ctx, id), close
+ *  0x6001_9F72(ctx). Group = u16 table 0x600B_10CC[track * 2].
+ * Ids: 0x4FF Cutoff, 0x500 Resonance (-64..63), 0x509 Delay Send, 0x50A
+ *  Rev Send (0..127), read in the name table 0x601E_A0E4 and range table
+ *  0x601D_1ACC (20 bytes: min at +4, max at +8).
+ * Text: name 0x6009_EDE0(out, id), value 0x6009_EDF0(out, id, value);
+ * scaling 0x6002_F624(position 0..127, min, max). */
+#define KNB       ((void *)0x6039370C)          /* literal 0x6003_6BF8 */
+#define KNB_DB    ((void *)0x60394A08)          /* literal 0x6009_CF34 */
+#define KNB_GRP   ((const uint16_t *)0x600B10CC) /* literal 0x6009_CF44 */
+#define KNB_RANGE ((const int32_t *)0x601D1ACC) /* literal 0x6009_EE74 */
 #define knb_bank     ((int (*)(void *, int))0x6009CC15)
 #define knb_apply    ((void (*)(void *, int, int, int, int, int))0x6009D61D)
 #define knb_open     ((void (*)(void *, void *, int, int, int))0x60019F5F)
@@ -717,58 +718,58 @@ void te_pad_pages(void *w, const void *pages, int n)
 #define knb_text     ((void (*)(char *, int, int))0x6009EDF1)
 #define knb_scale    ((int (*)(int, int, int))0x6002F625)
 
-/* 4 réglages par fonction en cours (SOUND, FILTER, MOD,
- * FX), celle choisie avant de tenir SHIFT : état 132 (0x6009_BFCC(132), lu par
- * Roland au même endroit, 0x6003_6B64) : 0 FILTER (à l'allumage), 1 MOD, 2 FX,
- *    3 SOUND (relevé dans l'émulateur, Knob Trk MULTI et SINGLE).
- *  - n° >= 0x4F6 et < 0x600 : réglages du son de la piste, chemin ci-dessus ;
- *  - les autres : réglages de partiel, ceux de la page PARTIAL (13 et 16), écrits
- *    comme elle par 0x6009_CB9C(groupe, n°, valeur, partiel 0..3, banque), appel en
- *    0x6005_1618, la même valeur sur les 4 partiels. Banque = celle du son de la
- *    piste (16, ou le clip si Sound Src = CLIP ; vérifié contre la page PARTIAL). Groupe = base + piste,
- *    relevé dans l'émulateur sur les pistes 2, 3 et 6. Filtre en mode VCF
- *    (0x47 + piste, 0x97A = 1) : le type est 0x97E, groupe 0x47 + piste. */
+/* 4 settings per current function (SOUND, FILTER, MOD,
+ * FX), the one chosen before holding SHIFT: state 132 (0x6009_BFCC(132), read by
+ * Roland at the same place, 0x6003_6B64): 0 FILTER (at power-on), 1 MOD, 2 FX,
+ *    3 SOUND (observed in the emulator, Knob Trk MULTI and SINGLE).
+ *  - ids >= 0x4F6 and < 0x600: settings of the track sound, path above;
+ *  - the others: partial settings, those of the PARTIAL page (13 and 16), written
+ *    the same way through 0x6009_CB9C(group, id, value, partial 0..3, bank), call at
+ *    0x6005_1618, the same value on all 4 partials. Bank = the one of the track
+ *    sound (16, or the clip if Sound Src = CLIP; checked against the PARTIAL page). Group = base + track,
+ *    observed in the emulator on tracks 2, 3 and 6. Filter in VCF mode
+ *    (0x47 + track, 0x97A = 1): the type is 0x97E, group 0x47 + track. */
 #define fw_state     ((int (*)(int))0x6009BFCD)
 #define SK_FTYPE     0x868
 #define SK_VCF_SW    0x97A
 #define SK_VCF_TYPE  0x97E
-typedef struct { uint16_t id, grp; const char *name; } sk_t;     /* grp 0 = son de la piste */
+typedef struct { uint16_t id, grp; const char *name; } sk_t;     /* grp 0 = sound of the track */
 static const sk_t sk_param[4][4] = {
     { { 0x4FF, 0, 0 }, { 0x500, 0, 0 }, { SK_FTYPE, 0x3E, "Filter Type" }, { 0x7E1, 0x59, "Env Depth" } },
     { { 0x4F8, 0, 0 }, { 0x507, 0, 0 }, { 0x504, 0, 0 }, { 0x505, 0, 0 } },
     { { 0x509, 0, 0 }, { 0x50A, 0, 0 }, { 0x4F7, 0, 0 }, { 0x4F6, 0, 0 } },
     { { 0x7F1, 0x62, "Attack" }, { 0x7F3, 0x62, "Decay" }, { 0x7F7, 0x62, "Sustain" }, { 0x7F4, 0x62, "Release" } },
 };
-/* les mêmes pour un pad de kit. Ce sont les paramètres des
- * pages PAD EDIT de MC-107 (table 0x60FC_1000), dont les groupes 0xF1, 0xFA, 0x103,
- * 0x10C et 0x115 visent la piste ouverte ; ceux d'une piste donnée suivent : + 1 +
- * piste. N° publics = n° de la page + base, lue dans la conversion de chaque groupe
- * (vtable +0xA8 : 0x8B7, 0x8C7, 0x7D3, 0x7E1, 0x7EF). « part » = note du pad - 0x15,
- * comme la page. Le Vibrato n'existe pas pour un pad : Fine Tune et Pitch Env. */
+/* the same ones for a kit pad. These are the parameters of the
+ * PAD EDIT pages of MC-107 (table 0x60FC_1000), whose groups 0xF1, 0xFA, 0x103,
+ * 0x10C and 0x115 point at the open track; those of a given track follow: + 1 +
+ * track. Public ids = id of the page + base, read in the conversion of each group
+ * (vtable +0xA8: 0x8B7, 0x8C7, 0x7D3, 0x7E1, 0x7EF). "part" = note of the pad - 0x15,
+ * like the page. Vibrato does not exist for a pad: Fine Tune and Pitch Env. */
 #define SK_KEYOFS    0x8C0
-#define SK_OCT       1                          /* Key Offset, par 12 demi-tons */
+#define SK_OCT       1                          /* Key Offset, in steps of 12 semitones */
 static const sk_t sk_pad[4][4] = {
     { { 0x93E, 0xFB, "Cutoff" }, { 0x941, 0xFB, "Resonance" }, { 0x93D, 0xFB, "Filter Type" }, { 0x7E1, 0x10D, "Env Depth" } },
     { { SK_KEYOFS, 0xF2, "Coarse Tune" }, { SK_OCT, 0xF2, "Oct Shift" }, { 0x8C1, 0xF2, "Fine Tune" }, { 0x7D3, 0x104, "PitchEnvDep" } },
     { { 0x8BC, 0xF2, "Delay Send" }, { 0x8BD, 0xF2, "Rev Send" }, { 0x8BB, 0xF2, "Pan" }, { 0x8BA, 0xF2, "Level" } },
     { { 0x7F1, 0x116, "Attack" }, { 0x7F3, 0x116, "Decay" }, { 0x7F7, 0x116, "Sustain" }, { 0x7F4, 0x116, "Release" } },
 };
-static int kb_target(void);                     /* pad choisi, plus bas */
+static int kb_target(void);                     /* chosen pad, below */
 static int kb_part(int pad);
-enum { SK_NEW, SK_BELOW, SK_ABOVE, SK_ON };     /* position vue du réglage */
+enum { SK_NEW, SK_BELOW, SK_ABOVE, SK_ON };     /* position seen by the setting */
 static uint8_t sk_state[4];
-static int sk_key = -1;                         /* piste et banque suivies */
-int te_sk_track;                                /* piste affichée (r5) */
+static int sk_key = -1;                         /* track and bank being followed */
+int te_sk_track;                                /* displayed track (r5) */
 
-/* SHIFT relâché : le prochain appui devra rejoindre les valeurs. Crochet :
- * « bl 0x6003_04D6(obj, touche) » en 0x6001_D1C2, début du traitement d'une
- * touche relâchée par la tâche de l'écran (0x6001_D1B8, qui efface ensuite le
- * bit lu par 0x6001_CBD8) ; même tâche que le bouton, touche 0 = SHIFT. */
-static void kb_key(int key, int down);          /* clavier d'un pad de kit, plus bas */
+/* SHIFT released: the next press will have to reach the values again. Hook:
+ * "bl 0x6003_04D6(obj, button)" at 0x6001_D1C2, start of the handling of a
+ * released button by the screen task (0x6001_D1B8, which then clears the
+ * bit read by 0x6001_CBD8); same task as the knob, button 0 = SHIFT. */
+static void kb_key(int key, int down);          /* kit pad keyboard, below */
 static void kb_tick(void);
 static int hp_cell_code(int t, int clip, int step, int note);
-static int8_t hp_force = -1;                    /* hauteur imposée au prochain pas écrit */
-static int8_t kb_arm;                           /* NOTE enfoncée, pads déjà affichés */
+static int8_t hp_force = -1;                    /* pitch forced on the next step written */
+static int8_t kb_arm;                           /* NOTE pressed, pads already displayed */
 #define fw_key_up ((int (*)(void *, int))0x600304D7)
 int te_key_up(void *obj, int key)
 {
@@ -778,10 +779,10 @@ int te_key_up(void *obj, int key)
     return r;
 }
 
-/* pos = 0..255, knob = 7..10. Rend le texte à afficher, 0 = laisser Roland,
- * SK_SHOWN = déjà affiché (pad de kit, titre « PAD n »). */
+/* pos = 0..255, knob = 7..10. Returns the text to display, 0 = leave it to Roland,
+ * SK_SHOWN = already displayed (kit pad, title "PAD n"). */
 #define fw_popup     ((void (*)(void *, const char *, const char *, int, int))0x60096299)
-#define LCD          ((void *)0x602CBB58)                /* littéral 0x6003_5DF0 */
+#define LCD          ((void *)0x602CBB58)                /* literal 0x6003_5DF0 */
 #define SK_SHOWN ((const char *)1)
 const char *te_shift_knob_c(int pos, int knob)
 {
@@ -810,9 +811,9 @@ const char *te_shift_knob_c(int pos, int knob)
         }
         cur = fw_get_param(grp, id == SK_OCT ? SK_KEYOFS : id, part, bank);
     }
-    if (id == SK_OCT) { rest = cur % 12; cur /= 12; mn = -2; mx = 2; }   /* le reste du Key Offset est gardé */
+    if (id == SK_OCT) { rest = cur % 12; cur /= 12; mn = -2; mx = 2; }   /* the rest of the Key Offset is kept */
     else { mn = KNB_RANGE[id * 5 + 1]; mx = KNB_RANGE[id * 5 + 2]; }
-    int v = mx - mn > 127 ? mn + (pos & 0xFF) * (mx - mn) / 255     /* 0..1023 : toute la finesse du bouton */
+    int v = mx - mn > 127 ? mn + (pos & 0xFF) * (mx - mn) / 255     /* 0..1023: the full resolution of the knob */
                           : knb_scale((pos & 0xFF) >> 1, mn, mx);
     if (sk_state[k] != SK_ON) {
         if (v == cur || (sk_state[k] == SK_BELOW && v > cur) || (sk_state[k] == SK_ABOVE && v < cur))
@@ -830,7 +831,7 @@ const char *te_shift_knob_c(int pos, int knob)
         else for (int i = 0; i < 4; i++) fw_set_param(grp, id, v, i, bank);
         cur = v;
     }
-    /* 16 caractères : nom à gauche, valeur à droite (comme Roland) */
+    /* 16 characters: name on the left, value on the right (like Roland) */
     if (p->name) scpy(name, p->name); else knb_name(name, id);
     if (id == SK_OCT) sint(val, cur, 1); else knb_text(val, id, cur);
     int n = 0, l = 0;
@@ -848,10 +849,10 @@ const char *te_shift_knob_c(int pos, int knob)
     return out;
 }
 
-/* Remplace « bl 0x6009_CF48 » : r9 = position, r4 = bouton (registres gardés
- * par 0x6003_6940), r5 = piste du titre. Rendre 0 = rien à afficher (cbz en
- * 0x6003_6BB8) : pour un pad, c'est fait. Piste vide ou sans son : saut à
- * 0x6009_CF48 avec les registres et la pile d'origine. */
+/* Replaces "bl 0x6009_CF48": r9 = position, r4 = knob (registers preserved
+ * by 0x6003_6940), r5 = track of the title. Returning 0 = nothing to display (cbz at
+ * 0x6003_6BB8): for a pad, it is already done. Empty track or without sound: jump to
+ * 0x6009_CF48 with the original registers and stack. */
 __attribute__((naked)) void te_shift_knob(void)
 {
     __asm__ volatile(
@@ -873,38 +874,38 @@ __attribute__((naked)) void te_shift_knob(void)
         ".ltorg\n");
 }
 
-/* ---- SHIFT+PROJECT+PLAY : arrêt d'urgence ------------------
- * Couper tous les sons des 8 pistes (dont les
- * notes gardées par ARP HOLD) et arrêter la lecture.
- * Crochet : « bl 0x6003_0530(obj, touche) » en 0x6001_D086, début du
- * traitement d'une touche enfoncée par la tâche de l'écran (0x6001_D07C) ; une
- * valeur non nulle fait ignorer la touche : PLAY ne relance pas la lecture.
+/* ---- SHIFT+PROJECT+PLAY: emergency stop ------------------
+ * Silence all the sounds of the 8 tracks (including the
+ * notes kept by ARP HOLD) and stop playback.
+ * Hook: "bl 0x6003_0530(obj, button)" at 0x6001_D086, start of the
+ * handling of a pressed button by the screen task (0x6001_D07C); a
+ * non-zero value makes the button ignored: PLAY does not restart playback.
  *
- * On reprend ce que fait Roland pour PLAY (0x6003_5B3C..0x6003_5C9A) :
- *  - lecture en cours : 0x6003_2426(SEQ) ou décompte [0x2000_8328] >= 0 ;
- *    arrêt : si [0x6180_0205] == 1, 0x6005_0AE4(1), puis 0x6003_1EE8(SEQ) ;
- *  - à l'arrêt, SHIFT+PLAY envoie déjà un « All Sound Off » (CC 120) sur les 16
- *    canaux (0x6003_5C20..5C64), paquet 8B Bc 78 00 vers la sortie 0x2000_0450
- *    (anneau du cœur du son, 0x0102_401A, sans passer par la file dest 2) :
- *    0x6001_9FD6(msg, paquet), 0x6001_9EF0(sortie, msg), 0x6001_9EFA(msg).
- *    on fait de même ; avant cela, le même message vers dest 2
- *    (0x6001_9FE0(2, msg)) : ARP.PAT y vide l'arpège et envoie ses note-off ;
- *  - CHORD.PAT oublie ses notes tenues : expand(piste, -1, -1, out) ;
- *  - voyant de PLAY à refaire : bit 2 de [0x605C_4E10].
- * Affichage : 0x6009_6298(0x602C_BB58, titre, texte, ms, [sp] 0). */
+ * We do what Roland does for PLAY (0x6003_5B3C..0x6003_5C9A):
+ *  - playback running: 0x6003_2426(SEQ) or countdown [0x2000_8328] >= 0;
+ *    stop: if [0x6180_0205] == 1, 0x6005_0AE4(1), then 0x6003_1EE8(SEQ);
+ *  - when stopped, SHIFT+PLAY already sends an "All Sound Off" (CC 120) on the 16
+ *    channels (0x6003_5C20..5C64), packet 8B Bc 78 00 to the output 0x2000_0450
+ *    (ring of the sound core, 0x0102_401A, without going through the dest 2 queue):
+ *    0x6001_9FD6(msg, packet), 0x6001_9EF0(output, msg), 0x6001_9EFA(msg).
+ *    we do the same; before that, the same message to dest 2
+ *    (0x6001_9FE0(2, msg)): ARP.PAT empties the arpeggio there and sends its note-offs;
+ *  - CHORD.PAT forgets its held notes: expand(track, -1, -1, out);
+ *  - PLAY LED to redraw: bit 2 of [0x605C_4E10].
+ * Display: 0x6009_6298(0x602C_BB58, title, text, ms, [sp] 0). */
 #define fw_key       ((int (*)(int))0x6001CBD9)
 #define fw_key_down  ((int (*)(void *, int))0x60030531)
-#define SEQ          ((void *)0x602F22EC)                /* littéral 0x6003_5DE4 */
+#define SEQ          ((void *)0x602F22EC)                /* literal 0x6003_5DE4 */
 #define seq_playing  ((int (*)(void *))0x60032427)
 #define seq_stop     ((void (*)(void *))0x60031EE9)
 #define seq_stop_ext ((void (*)(int))0x60050AE5)
-#define SEQ_COUNT    (*(volatile int16_t *)(0x20008310 + 24)) /* littéral 0x6003_5DFC */
-#define SEQ_EXT      (*(volatile uint8_t *)(0x61800200 + 5))  /* littéral 0x6003_5E08 */
-#define UI_LEDS      (*(volatile uint16_t *)0x605C4E10)  /* littéral 0x6003_5DF8 */
+#define SEQ_COUNT    (*(volatile int16_t *)(0x20008310 + 24)) /* literal 0x6003_5DFC */
+#define SEQ_EXT      (*(volatile uint8_t *)(0x61800200 + 5))  /* literal 0x6003_5E08 */
+#define UI_LEDS      (*(volatile uint16_t *)0x605C4E10)  /* literal 0x6003_5DF8 */
 #define bus_build    ((void (*)(void *, const uint8_t *))0x60019FD7)
 #define bus_send     ((void (*)(void *, void *))0x60019EF1)
 #define bus_post     ((void (*)(int, void *))0x60019FE1)
-#define BUS_OUT      ((void *)0x20000450)                /* littéral 0x6003_5E04 */
+#define BUS_OUT      ((void *)0x20000450)                /* literal 0x6003_5E04 */
 #define bus_free     ((void (*)(void *))0x60019EFB)
 enum { KEY_SHIFT = 0, KEY_PROJECT = 1, KEY_PLAY = 5 };
 
@@ -917,17 +918,17 @@ static void transport_stop(void)
     UI_LEDS |= 4;
 }
 
-/* envoyer d'un coup gelait la vraie machine (pas reproduit dans
- * l'émulateur, qui n'exécute pas le cœur du son) : l'arrêt, les note-off de l'arpège et deux fois les 16 « All Sound Off »
- * (dest 2 puis 0x2000_0450). HYPOTHÈSE : le cœur du son ne le supporte pas.
- * On ne fait donc que ce que Roland fait lui-même, une chose à la fois,
- * depuis le pas de 50 ms de l'écran (te_ui_tick) :
- *  1/3 arrêt de la lecture, comme PLAY, puis 300 ms ;
- *  2/3 ARP.PAT rend ses notes (note-off ordinaires) et absorbe le CC 120
- *      reçu par dest 2 ; CHORD.PAT oublie les siennes ;
- *  3/3 les 16 « All Sound Off » de SHIFT+PLAY (0x6003_5C20), une seule fois.
- * Le numéro s'affiche 100 ms AVANT l'action : en cas de gel, l'écran dit où. */
-static uint8_t panic_n;                             /* 0 = rien, sinon pas en cours */
+/* sending all at once froze the real machine (not reproduced in
+ * the emulator, which does not run the sound core): the stop, the note-offs of the arpeggio and twice the 16 "All Sound Off"
+ * (dest 2 then 0x2000_0450). ASSUMPTION: the sound core cannot take it.
+ * So we only do what Roland does itself, one thing at a time,
+ * from the 50 ms step of the screen (te_ui_tick):
+ *  1/3 stop playback, like PLAY, then 300 ms;
+ *  2/3 ARP.PAT gives its notes back (ordinary note-offs) and absorbs the CC 120
+ *      received through dest 2; CHORD.PAT forgets its own;
+ *  3/3 the 16 "All Sound Off" of SHIFT+PLAY (0x6003_5C20), only once.
+ * The number is displayed 100 ms BEFORE the action: in case of a freeze, the screen tells where. */
+static uint8_t panic_n;                             /* 0 = nothing, otherwise current step */
 
 static void panic_msg(const char *t, const char *l) { fw_popup(LCD, t, l, 1000, 0); }
 
@@ -946,7 +947,7 @@ static void all_sound_off(int direct, int n)
 static void panic_start(void)
 {
     int run = seq_playing(SEQ) || SEQ_COUNT >= 0;
-    panic_n = run ? 1 : 9;                          /* à l'arrêt : dès l'étape 2 */
+    panic_n = run ? 1 : 9;                          /* when stopped: straight to step 2 */
     if (run) panic_msg("PANIC 1/3", "Stop");
 }
 
@@ -982,12 +983,12 @@ static int new_key(int key);
 
 int te_key_down(void *obj, int key)
 {
-    if (boot_key(key)) return 1;                    /* question de l'allumage */
-    if (off_key(key)) return 1;                     /* question d'extinction */
-    if (new_key(key)) return 1;                     /* question NEW en lecture */
+    if (boot_key(key)) return 1;                    /* power-on question */
+    if (off_key(key)) return 1;                     /* power-off question */
+    if (new_key(key)) return 1;                     /* NEW during playback question */
     if (key >= KEY_PAD1 && key < KEY_PAD1 + 16 && fw_key(KEY_SHIFT)) pad_chosen();   /* SHIFT + pad */
-    if (panic_n && key == KEY_PLAY) return 1;       /* arrêt d'urgence en cours */
-    if (page_key(key)) return 1;                    /* EXIT d'une de nos pages */
+    if (panic_n && key == KEY_PLAY) return 1;       /* emergency stop running */
+    if (page_key(key)) return 1;                    /* EXIT from one of our pages */
     kb_key(key, 1);
     int r = fw_key_down(obj, key);
     if (r || key != KEY_PLAY || !fw_key(KEY_SHIFT) || !fw_key(KEY_PROJECT)) return r;
@@ -995,69 +996,69 @@ int te_key_down(void *obj, int key)
     return 1;
 }
 
-/* ---- OFF : proposer d'enregistrer le projet -----------------
+/* ---- OFF: offer to save the project -----------------
  *
- * POWER est un interrupteur à glissière, qui RESTE sur OFF ; GPIO 25 donne sa position : 1 = ON, 0 = OFF. Revenir sur ON annule
- * la question, et la machine n'est jamais coupée après un enregistrement si
- * l'interrupteur est revenu sur ON. OFF de nouveau dans les 3 s : coupe.
+ * POWER is a slide switch, which STAYS on OFF; GPIO 25 gives its position: 1 = ON, 0 = OFF. Going back to ON cancels
+ * the question, and the machine is never powered off after saving if
+ * the switch is back on ON. OFF again within 3 s: power off.
  *
- * Extinction de Roland : la tâche 0x6009_1FB4 lit l'interrupteur toutes les 50 ms
- * (GPIO 25, 0x6001_AB34) ; OFF 10 fois de suite, elle appelle 0x6009_73C4(
- * 0x6039_281C, 0) (surveillance pile / extinction automatique) puis
- * « bl 0x6001_9C34(sémaphore, 1) » en 0x6009_2044, qui réveille la tâche
- * d'extinction (0x6009_1F4C : fin des accès à la carte, puis coupure).
- *  - Crochet 1, ce « bl » en 0x6009_2044 (te_power_off) : seul l'interrupteur passe
- *    par là ; pile vide et extinction automatique ont leur propre appel
- *    (0x6009_2098) et restent celles de Roland.
- *  - Crochet 2, « bl 0x6009_7344 » en 0x6009_2012, même tâche, toutes les 50 ms
- *    (te_power_tick) : suit la position ; secours, on éteint si l'écran ne répond plus.
- *  - Crochet 3, « bl 0x6003_7554 » en 0x6001_E070, tâche de l'écran, toutes les
- *    50 ms (te_ui_tick) : affichage et compte à rebours.
- *  - Crochet 4, « bl 0x6003_04EC(obj, 0, crans) » en 0x6001_CF4A, molette ;
- *    non nul = cran absorbé (te_wheel). Touches : te_key_down ci-dessus.
- *  - Crochet 5, « bl 0x6009_6444(LCD, 4) » en 0x6007_FBCC : « Complete » de
- *    l'écran 80 après un enregistrement réussi (te_saved).
+ * Roland's power-off: the task 0x6009_1FB4 reads the switch every 50 ms
+ * (GPIO 25, 0x6001_AB34); OFF 10 times in a row, it calls 0x6009_73C4(
+ * 0x6039_281C, 0) (battery watch / auto power-off) then
+ * "bl 0x6001_9C34(semaphore, 1)" at 0x6009_2044, which wakes the power-off
+ * task (0x6009_1F4C: end of card accesses, then power cut).
+ *  - Hook 1, this "bl" at 0x6009_2044 (te_power_off): only the switch goes
+ *    through it; empty battery and auto power-off have their own call
+ *    (0x6009_2098) and stay as Roland made them.
+ *  - Hook 2, "bl 0x6009_7344" at 0x6009_2012, same task, every 50 ms
+ *    (te_power_tick): follows the position; fallback, powers off if the screen no longer responds.
+ *  - Hook 3, "bl 0x6003_7554" at 0x6001_E070, screen task, every
+ *    50 ms (te_ui_tick): display and countdown.
+ *  - Hook 4, "bl 0x6003_04EC(obj, 0, detents)" at 0x6001_CF4A, wheel;
+ *    non-zero = detent absorbed (te_wheel). Buttons: te_key_down above.
+ *  - Hook 5, "bl 0x6009_6444(LCD, 4)" at 0x6007_FBCC: "Complete" of
+ *    screen 80 after a successful save (te_saved).
  *
- * Enregistrer = ce que fait PROJECT, WRITE, OK (0x6004_7A90) : 0x6003_6F94(ui),
- * carte 0x6001_A4C2() (0 absente, 2 protégée ; messages 25 et 27 par
- * 0x6003_06BC), nom du projet 0x6005_4934() rangé en 0x6073_AB00 par
- * 0x6005_66B4, fichier déjà là ? 0x6005_6684, puis écran 80. Roland demande
- * « Overwrite? » dès que le fichier existe. Ici on ne le demande que si le
- * projet en cours n'est pas le dernier chargé ou enregistré (nom différent de
- * celui rangé en 0x6073_AB00), pour ne jamais écraser un AUTRE projet. */
-#define PWR_SEM      (*(void *volatile *)(0x602C9D4C + 24))   /* littéral 0x6009_20A8 */
-#define PWR_WATCH    ((void *)0x6039281C)                     /* littéral 0x6009_20A4 */
+ * Saving = what PROJECT, WRITE, OK does (0x6004_7A90): 0x6003_6F94(ui),
+ * card 0x6001_A4C2() (0 absent, 2 protected; messages 25 and 27 through
+ * 0x6003_06BC), project name 0x6005_4934() stored at 0x6073_AB00 by
+ * 0x6005_66B4, file already there? 0x6005_6684, then screen 80. Roland asks
+ * "Overwrite?" as soon as the file exists. Here it is only asked if the
+ * current project is not the last one loaded or saved (name different from
+ * the one stored at 0x6073_AB00), so as never to overwrite ANOTHER project. */
+#define PWR_SEM      (*(void *volatile *)(0x602C9D4C + 24))   /* literal 0x6009_20A8 */
+#define PWR_WATCH    ((void *)0x6039281C)                     /* literal 0x6009_20A4 */
 #define fw_give      ((void (*)(void *, int))0x60019C35)
 #define pwr_watch    ((void (*)(void *, int))0x600973C5)
 #define pwr_tick     ((int (*)(void *, int))0x60097345)
-#define pwr_sw       ((int (*)(void))0x6001AB35)      /* « bl » en 0x6009_2004 ; 1 = ON */
+#define pwr_sw       ((int (*)(void))0x6001AB35)      /* "bl" at 0x6009_2004; 1 = ON */
 #define fw_ui_tick   ((void (*)(void *, int))0x60037555)
 #define fw_wheel     ((int (*)(void *, int, int))0x600304ED)
 #define fw_lcd_msg   ((void (*)(void *, int))0x60096445)
 #define ui_wait      ((void (*)(void *))0x60036F95)
-#define UI_OBJ       ((void *)0x60A94430)                     /* littéral 0x6004_7B30 */
+#define UI_OBJ       ((void *)0x60A94430)                     /* literal 0x6004_7B30 */
 #define card_state   ((int (*)(void))0x6001A4C3)
 #define fw_dialog    ((void (*)(void *, int, int, int, int, int, int, int))0x600306BD)
-#define DIALOG       ((void *)0x605C4C70)                     /* littéral 0x6004_7B34 */
+#define DIALOG       ((void *)0x605C4C70)                     /* literal 0x6004_7B34 */
 #define prj_name     ((const char *(*)(void))0x60054935)
 #define prj_target   ((int (*)(void *, const char *))0x600566B5)
 #define prj_exists   ((int (*)(void *))0x60056685)
-#define PRJ_LAST     ((const char *)0x6073AB00)               /* littéral 0x6005_66C0 */
-#define LCD_ON       (*(volatile uint8_t *)((uint8_t *)LCD + 4)) /* 0 = messages coupés */
+#define PRJ_LAST     ((const char *)0x6073AB00)               /* literal 0x6005_66C0 */
+#define LCD_ON       (*(volatile uint8_t *)((uint8_t *)LCD + 4)) /* 0 = messages off */
 #define SCR_WRITE    80
-#define SW_ON        3                              /* 150 ms sur ON : anti-rebond */
+#define SW_ON        3                              /* 150 ms on ON: debounce */
 #define OFF_FAST     60                             /* 3 s */
-#define OFF_TICKS    300                            /* 15 s en pas de 50 ms */
+#define OFF_TICKS    300                            /* 15 s in 50 ms steps */
 enum { KEY_EXIT = 16, KEY_ENTER = 17 };
 enum { OFF_NONE, OFF_REQ, OFF_ASK, OFF_OVER, OFF_SAVE, OFF_DONE };
-static volatile uint8_t off_st, off_wd;             /* état ; pas sans l'écran */
+static volatile uint8_t off_st, off_wd;             /* state; steps without the screen */
 static uint8_t off_yes, off_seen, off_redraw;
-static int16_t off_left;                            /* compte à rebours, -1 = annulé */
-static volatile uint8_t off_on, off_fast;           /* pas passés sur ON ; reste des 3 s */
-static volatile int16_t off_age;                    /* pas depuis le début de l'écriture */
+static int16_t off_left;                            /* countdown, -1 = cancelled */
+static volatile uint8_t off_on, off_fast;           /* steps spent on ON; rest of the 3 s */
+static volatile int16_t off_age;                    /* steps since writing started */
 
 enum { BOOT_NONE, BOOT_ASK };
-static uint8_t boot_st;                             /* question de l'allumage, plus bas */
+static uint8_t boot_st;                             /* power-on question, below */
 
 static void off_now(void)
 {
@@ -1066,24 +1067,24 @@ static void off_now(void)
     fw_give(PWR_SEM, 1);
 }
 
-/* Crochet 1, tâche de l'interrupteur, une seule fois par passage sur OFF. Pendant l'écriture on n'éteint pas (la carte
- * serait abîmée), sauf si elle dure plus de 30 s ou a échoué. */
+/* Hook 1, switch task, only once per move to OFF. While writing, the machine is not powered off (the card
+ * would be damaged), unless it takes more than 30 s or has failed. */
 void te_power_off(void *sem, int v)
 {
     (void)sem; (void)v;
     int st = off_st, scr = fw_cur_scr();
-    if (boot_st != BOOT_NONE) { off_now(); return; }  /* rien à enregistrer */
+    if (boot_st != BOOT_NONE) { off_now(); return; }  /* nothing to save */
     if (st == OFF_NONE && scr != SCR_WRITE && !off_fast) {
         off_wd = 0;
         off_st = OFF_REQ;
-        pwr_watch(PWR_WATCH, 1);                    /* la surveillance continue */
+        pwr_watch(PWR_WATCH, 1);                    /* the watch goes on */
         return;
     }
     if (st == OFF_DONE || (st == OFF_SAVE && scr == SCR_WRITE && off_age < 600)) return;
-    off_now();                                      /* 2e OFF : tout de suite */
+    off_now();                                      /* 2nd OFF: right away */
 }
 
-/* Crochet 2 : position de l'interrupteur ; l'écran ne fait plus avancer la question depuis 2 s. */
+/* Hook 2: position of the switch; the screen has not moved the question forward for 2 s. */
 int te_power_tick(void *obj, int ms)
 {
     if (!pwr_sw()) off_on = 0;
@@ -1105,7 +1106,7 @@ static void off_draw(void)
         if (s > 9) l[13] = (char)('0' + s / 10);
         l[14] = (char)('0' + s % 10); l[15] = 's';
     }
-    uint8_t on = LCD_ON;                            /* certains écrans les coupent */
+    uint8_t on = LCD_ON;                            /* some screens turn them off */
     LCD_ON = 1;
     fw_popup(LCD, off_st == OFF_OVER ? "OVERWRITE FILE?" : "SAVE PROJECT?", l, 2000, 0);
     LCD_ON = on;
@@ -1128,7 +1129,7 @@ static void off_save(void)
     transport_stop();
     ui_wait(UI_OBJ);
     int c = card_state();
-    if (c == 0 || c == 2) {                         /* « No SD CARD », « Protected » */
+    if (c == 0 || c == 2) {                         /* "No SD CARD", "Protected" */
         off_cancel(0, 0);
         fw_dialog(DIALOG, c ? 27 : 25, 0, 0, 0, -1, 0, -1);
         return;
@@ -1150,18 +1151,18 @@ static void off_save(void)
 static int off_key(int key)
 {
     if (off_st != OFF_ASK && off_st != OFF_OVER) return 0;
-    if (key == KEY_EXIT) off_cancel("Set switch to ON", 2000);   /* il est encore sur OFF */
+    if (key == KEY_EXIT) off_cancel("Set switch to ON", 2000);   /* it is still on OFF */
     else if (key == KEY_ENTER) {
         if (off_yes) off_save();
         else if (off_st == OFF_ASK) off_now();
-        else { off_st = OFF_ASK; off_yes = 1; off_draw(); }   /* ne pas écraser */
+        else { off_st = OFF_ASK; off_yes = 1; off_draw(); }   /* do not overwrite */
     }
     return 1;
 }
 
-/* EXIT d'ARP, CHORD ou SIDECHAIN revient au menu TONE EDIT, comme les
- * pages SETTING, PARTIAL et MULTI FX. L'écran 40 est fait pour NOTE SETTING : son
- * retour (0x6001_D7E0, appelé en 0x6004_E824) va à l'écran principal. */
+/* EXIT from ARP, CHORD or SIDECHAIN goes back to the TONE EDIT menu, like the
+ * SETTING, PARTIAL and MULTI FX pages. Screen 40 is made for NOTE SETTING: its
+ * way back (0x6001_D7E0, called at 0x6004_E824) goes to the main screen. */
 static int page_key(int key)
 {
     if (key != KEY_EXIT || !own_page || own_page == 4 || fw_cur_scr() != SCR_NOTESET) return 0;
@@ -1169,36 +1170,36 @@ static int page_key(int key)
     return 1;
 }
 
-/* ---- allumage : dernier projet ou projet vide -----------------------
- * Fin du démarrage (0x6004_7F6A..8044, tâche de l'écran) : « bl 0x6003_F688(obj,
- * nom) » en 0x6004_7FFA lit le nom du dernier projet dans PROJECT/startup.txt,
- * -1 s'il n'y en a pas. Avec un nom : projet visé (0x6005_66B4), présent sur la
- * carte (0x6005_6684), nom affiché (0x6003_31B8), écran 79 = chargement. Sinon
- * 0x6004_8028..803E : projet vide, 4 appels. Les deux chemins finissent en
- * 0x6004_8042 (« démarré »). Crochet : ce « bl ». S'il y a un dernier projet, on
- * garde son nom et on saute à cette fin sans rien charger ; la question s'affiche,
- * puis la réponse refait les appels de l'officiel, dans la même tâche. Suivi pas
- * à pas dans l'émulateur. */
-#define prj_blank    ((void (*)(int))0x600513A5)    /* bl en 0x6004_802A, 1 */
-#define ui_ready     ((void (*)(void *))0x600352B5) /* bl en 0x6004_8030 */
-#define ui_mode      ((void (*)(void *, int))0x60035365)   /* bl en 0x6004_803E, 3 */
+/* ---- power-on: last project or empty project -----------------------
+ * End of startup (0x6004_7F6A..8044, screen task): "bl 0x6003_F688(obj,
+ * name)" at 0x6004_7FFA reads the name of the last project in PROJECT/startup.txt,
+ * -1 if there is none. With a name: target project (0x6005_66B4), present on the
+ * card (0x6005_6684), name displayed (0x6003_31B8), screen 79 = loading. Otherwise
+ * 0x6004_8028..803E: empty project, 4 calls. Both paths end at
+ * 0x6004_8042 ("started"). Hook: this "bl". If there is a last project, we
+ * keep its name and jump to that end without loading anything; the question is displayed,
+ * then the answer makes the calls of the official firmware, in the same task. Followed step
+ * by step in the emulator. */
+#define prj_blank    ((void (*)(int))0x600513A5)    /* bl at 0x6004_802A, 1 */
+#define ui_ready     ((void (*)(void *))0x600352B5) /* bl at 0x6004_8030 */
+#define ui_mode      ((void (*)(void *, int))0x60035365)   /* bl at 0x6004_803E, 3 */
 #define SCR_BLANK    32
 #define fw_startup   ((int (*)(void *, char *))0x6003F689)
 #define fw_title     ((void (*)(void *, const char *))0x600331B9)
 #define SCR_LOAD     79
-#define BOOT_TICKS   100                            /* 5 s en pas de 50 ms */
+#define BOOT_TICKS   100                            /* 5 s in 50 ms steps */
 static char boot_name[64];
 static uint8_t boot_empty, boot_redraw;
-static int8_t boot_left;                            /* compte à rebours, -1 = annulé */
+static int8_t boot_left;                            /* countdown, -1 = cancelled */
 
-/* Rend 2 si la question est posée, sinon ce que rend l'officiel. */
+/* Returns 2 if the question is asked, otherwise what the official firmware returns. */
 __attribute__((used)) int boot_read(void *obj, char *name)
 {
     int r = fw_startup(obj, name), n = 0;
     if (r == -1) return r;
-    while (name[n]) if (++n >= (int)sizeof boot_name) return r;   /* nom inattendu : comme Roland */
+    while (name[n]) if (++n >= (int)sizeof boot_name) return r;   /* unexpected name: like Roland */
     prj_target(0, name);
-    if (!prj_exists(0)) return r;                   /* effacé : comme Roland, projet vide */
+    if (!prj_exists(0)) return r;                   /* deleted: like Roland, empty project */
     scpy(boot_name, name);
     boot_empty = 0; boot_redraw = 0; boot_left = BOOT_TICKS;
     boot_st = BOOT_ASK;
@@ -1227,9 +1228,9 @@ static void boot_draw(int ms)
 static void boot_end(int empty)
 {
     boot_st = BOOT_NONE;
-    fw_popup(LCD, "                ", "                ", 50, 0);   /* s'efface */
+    fw_popup(LCD, "                ", "                ", 50, 0);   /* goes away */
     if (empty) {
-        *(char *)PRJ_LAST = 0;                      /* ce projet n'est pas le dernier chargé */
+        *(char *)PRJ_LAST = 0;                      /* this project is not the last one loaded */
         prj_blank(1); ui_ready(UI_OBJ); fw_screen(SCR_BLANK); ui_mode(UI_OBJ, 3);
         return;
     }
@@ -1253,12 +1254,12 @@ static void boot_tick(void)
     if (boot_left > 0) boot_left--;
 }
 
-/* ---- PROJECT, NEW pendant la lecture : question --------------------
- * Menu PROJECT, touches : 0x6006_544C(obj, touche). ENTER (17) sur NEW (écran
- * 12) : lecture en cours (0x6001_A24C, en 0x6006_54FC) ? « bl 0x6009_6444(LCD, 0) »
- * en 0x6006_5506 = « Now Playing », et c'est tout. Crochet : ce « bl ».
- * YES : on arrête la lecture, on attend qu'elle le soit, puis on redonne ENTER à
- * ce même menu, qui suit son chemin normal (« Prj is not saved, WRITE / NEW »). */
+/* ---- PROJECT, NEW during playback: question --------------------
+ * PROJECT menu, buttons: 0x6006_544C(obj, button). ENTER (17) on NEW (screen
+ * 12): playback running (0x6001_A24C, at 0x6006_54FC)? "bl 0x6009_6444(LCD, 0)"
+ * at 0x6006_5506 = "Now Playing", and that is all. Hook: this "bl".
+ * YES: playback is stopped, we wait until it is, then ENTER is given again to
+ * this same menu, which follows its normal path ("Prj is not saved, WRITE / NEW"). */
 #define fw_playing   ((int (*)(void))0x6001A24D)
 #define prj_menu_key ((int (*)(void *, int))0x6006544D)
 enum { NEW_NONE, NEW_ASK, NEW_STOP };
@@ -1285,7 +1286,7 @@ static int new_key(int key)
         new_n = 0;
         new_st = (key == KEY_ENTER && new_yes) ? NEW_STOP : NEW_NONE;
         if (new_st == NEW_STOP) transport_stop();
-        new_draw(50);                               /* s'efface : le menu revient */
+        new_draw(50);                               /* goes away: the menu comes back */
     }
     return 1;
 }
@@ -1298,18 +1299,18 @@ static void new_tick(void)
         if (++new_n >= 10) { new_n = 0; new_draw(2000); }
     } else if (!fw_playing()) {
         new_st = NEW_NONE;
-        prj_menu_key(0, KEY_ENTER);                 /* obj ne sert qu'à EXIT (0x6006_5474) */
-    } else if (++new_n > 40) new_st = NEW_NONE;     /* 2 s : l'arrêt n'a pas pris */
+        prj_menu_key(0, KEY_ENTER);                 /* obj is only used by EXIT (0x6006_5474) */
+    } else if (++new_n > 40) new_st = NEW_NONE;     /* 2 s: the stop did not work */
 }
 
-static int rot_wheel(int d);                     /* rotation d'un pad, plus bas */
+static int rot_wheel(int d);                     /* rotation of one pad, below */
 int te_wheel(void *obj, int id, int d)
 {
     if (boot_st != BOOT_NONE) {
         if (d) { boot_left = -1; boot_empty = d > 0; boot_draw(2000); }
         return 1;
     }
-    if (d) kb_arm = 0;                              /* NOTE + molette = PAD Velo */
+    if (d) kb_arm = 0;                              /* NOTE + wheel = PAD Velo */
     if (new_st != NEW_NONE && off_st == OFF_NONE) {
         if (d && new_st == NEW_ASK) { new_yes = d > 0; new_draw(2000); }
         return 1;
@@ -1329,9 +1330,9 @@ void te_ui_tick(void *obj, int ms)
     kb_tick();
     ms_tick();
     mutes_read();
-    /* relit une piste par pas, donc tout le projet en 0,4 s. Sinon, les
-     * réglages d'un projet chargé (à l'allumage surtout) ne s'appliqueraient
-     * qu'au 32e rafraîchissement des pads ou à l'ouverture d'une page. */
+    /* reads one track per step, so the whole project in 0.4 s. Otherwise, the
+     * settings of a loaded project (especially at power-on) would only apply
+     * at the 32nd refresh of the pads or when a page is opened. */
     if (quiet_ui) quiet_ui--;
     else if (te_shared.magic == TE_MAGIC) { reload_one(reload_t); reload_t = (reload_t + 1) % TE_NTRK; }
     switch (off_st) {
@@ -1345,13 +1346,13 @@ void te_ui_tick(void *obj, int ms)
         if (off_redraw++ % 10 == 0) off_draw();
         if (off_left > 0) off_left--;
         break;
-    case OFF_SAVE:                                  /* sorti de l'écran 80 sans « Complete » */
+    case OFF_SAVE:                                  /* left screen 80 without "Complete" */
         if (fw_cur_scr() == SCR_WRITE) off_seen = 1;
         else if (off_seen || off_age > 40) off_st = OFF_NONE;
         break;
     case OFF_DONE:
-        if (off_on >= SW_ON) { off_fast = OFF_FAST; off_st = OFF_NONE; }   /* revenu sur ON : reste allumée */
-        else if (--off_left <= 0) off_now();             /* 1 s pour lire « Complete » */
+        if (off_on >= SW_ON) { off_fast = OFF_FAST; off_st = OFF_NONE; }   /* back on ON: stays powered */
+        else if (--off_left <= 0) off_now();             /* 1 s to read "Complete" */
         break;
     }
 }
@@ -1362,58 +1363,58 @@ void te_saved(void *lcd, int n)
     if (off_st == OFF_SAVE) { off_left = 20; off_st = OFF_DONE; }
 }
 
-/* Crochet : « bl 0x6009_CB2C » (param 3/0 = piste sélectionnée) en
- * 0x6009_7A9A, au début de la mise à jour des couleurs des pads 0x6009_7A88,
- * dans la tâche de l'interface (changement de piste, chargement, lecture...).
- * Pose la vtable, suit la piste sélectionnée, relit les réglages de temps en
- * temps (projet chargé), garde l'ARP natif éteint. */
+/* Hook: "bl 0x6009_CB2C" (param 3/0 = selected track) at
+ * 0x6009_7A9A, at the start of the pad colour update 0x6009_7A88,
+ * in the interface task (track change, loading, playback...).
+ * Sets the vtable, follows the selected track, reads the settings again from time
+ * to time (project loaded), keeps the native ARP off. */
 int te_poll(int g, int id, int a, int b)
 {
     int cur = fw_get_param(g, id, a, b);
     install();
-    /* écriture asynchrone : on laisse passer quelques rafraîchissements après
-     * une modification avant de relire (sinon le miroir reprendrait un
-     * instant l'ancienne valeur) */
+    /* asynchronous write: a few refreshes are let through after
+     * a change before reading back (otherwise the mirror would briefly
+     * take the old value again) */
     if (quiet) quiet--;
     else if (te_shared.magic != TE_MAGIC || (++poll_n & 31) == 0) reload_all();
     if (cur >= 0 && cur < TE_NTRK && cur != items_trk && sp_of(cur) < 0) {
-        /* écrit les défauts seulement si une page est ouverte :
-         * dès l'allumage, le projet (et le type des pistes) n'est pas encore lu. */
+        /* writes the defaults only if a page is open:
+         * right after power-on, the project (and the track types) is not read yet. */
         if (fw_cur_scr() == SCR_NOTESET) init_track(cur);
         items_fill(cur);
     }
-    if (fw_get_param(3, 0xCA, -1, 0)) {             /* ARP natif (param « Arp ») */
+    if (fw_get_param(3, 0xCA, -1, 0)) {             /* native ARP ("Arp" param) */
         fw_set_param(3, 0xCA, 0, -1, 0);
         fw_arp_sw(PADS, 0);
     }
     return cur;
 }
 
-/* Crochets : « bl 0x6003_5364 » en 0x6003_8F22 et 0x6006_95D4 (mode des pads
- * repris d'un état sauvé) : le mode CHORD (4) devient NOTE (3). */
+/* Hooks: "bl 0x6003_5364" at 0x6003_8F22 and 0x6006_95D4 (pad mode
+ * restored from a saved state): CHORD mode (4) becomes NOTE (3). */
 void te_padmode(void *obj, int m)
 {
     fw_padmode(obj, m == 4 ? 3 : m);
 }
 
-/* ---- STEP EDIT : LEN appliqué à toutes les notes du pas ----------
- * Roland règle la longueur note par note (manuel, STEP EDIT : la molette
- * VALUE choisit la note, LEN change la sienne). Ici, LEN donne
- * la même longueur à toutes les notes du pas (ARP : toutes les notes du pas
- * tiennent ensemble).
- * Crochet : « bl 0x6003_1244 » en 0x6009_BADE, dans le réglage de LEN de
- * STEP EDIT (0x6009_BA9A..BAE2 : longueur actuelle 0x6003_10E8 + pas de
- * molette, bornée à 1, puis 0x6003_1244(obj, a1, a2, a3, [sp] note,
- * [sp+4] longueur)). 0x6003_1244 cherche la case de la note parmi les 16 du
- * pas (paramètre groupe 0xA1 + a1, id 0x65A + case, (a3, a2) ; vu en
- * 0x6003_1270..1286 et 0x6003_1106..1118), puis pose sa longueur (id 0x67A
- * + case) et prolonge la note sur les pas suivants. On l'appelle pour
- * chaque note présente dans le pas, avec la même longueur.
- * sur la MC-101, LEN se règle au bouton FX, qui passe par un autre
- * appel, « bl 0x6003_1244 » en 0x6006_BE50 (valeur 0..255 du bouton × 498,
- * mise à l'échelle en 0x6006_BE26..BE44, mêmes arguments). Vérifié dans
- * l'émulateur (emu/test_mods.py, len_du_pas) : c'est ce chemin qui est pris,
- * jamais 0x6009_BADE. */
+/* ---- STEP EDIT: LEN applied to all the notes of the step ----------
+ * Roland sets the length note by note (manual, STEP EDIT: the VALUE wheel
+ * chooses the note, LEN changes its own). Here, LEN gives
+ * the same length to all the notes of the step (ARP: all the notes of the step
+ * are held together).
+ * Hook: "bl 0x6003_1244" at 0x6009_BADE, in the LEN setting of
+ * STEP EDIT (0x6009_BA9A..BAE2: current length 0x6003_10E8 + wheel
+ * step, at least 1, then 0x6003_1244(obj, a1, a2, a3, [sp] note,
+ * [sp+4] length)). 0x6003_1244 looks for the slot of the note among the 16 of the
+ * step (parameter group 0xA1 + a1, id 0x65A + slot, (a3, a2); seen at
+ * 0x6003_1270..1286 and 0x6003_1106..1118), then sets its length (id 0x67A
+ * + slot) and extends the note over the following steps. It is called for
+ * each note present in the step, with the same length.
+ * on the MC-101, LEN is set with the FX knob, which goes through another
+ * call, "bl 0x6003_1244" at 0x6006_BE50 (value 0..255 of the knob × 498,
+ * scaled at 0x6006_BE26..BE44, same arguments). Checked in
+ * the emulator (emu/test_mods.py, len_du_pas): this is the path taken,
+ * never 0x6009_BADE. */
 typedef void (*setlen_t)(void *, int, int, int, int, int);
 #define fw_setlen ((setlen_t)0x60031245)
 
@@ -1428,9 +1429,9 @@ void te_len(void *obj, int a1, int a2, int a3, int note, int len)
         for (int k = 0; k < n; k++) if (notes[k] == v) dup = 1;
         if (!dup) notes[n++] = (int8_t)v;
     }
-    /* Roland efface la note puis la réécrit : sa hauteur est gardée */
+    /* Roland erases the note then writes it again: its pitch is kept */
     hp_force = (int8_t)hp_cell_code(a1, a2, a3, note);
-    fw_setlen(obj, a1, a2, a3, note, len);          /* la note choisie d'abord */
+    fw_setlen(obj, a1, a2, a3, note, len);          /* the chosen note first */
     for (int k = 0; k < n; k++) {
         if ((notes[k] & 0xFF) == (note & 0xFF)) continue;
         hp_force = (int8_t)hp_cell_code(a1, a2, a3, notes[k]);
@@ -1439,28 +1440,28 @@ void te_len(void *obj, int a1, int a2, int a3, int note, int len)
     hp_force = -1;
 }
 
-/* LEN au bouton FX, de 0.25 à 64 pas par pas de 0.25.
- * Roland traduit la position v (0..255) en v × 498 / 255 + 1 centièmes de pas
- * (0x6006_BE26..BE44), d'où le maximum de 4.99 ; ni 0x6003_1244 ni la lecture
- * n'ont cette limite (vérifié dans l'émulateur jusqu'à 78 pas). On retrouve v
- * (la formule de Roland est croissante, sans doublon) : 256 positions × 25
- * centièmes = 64 pas. Crochet : « bl 0x6003_1244 » en 0x6006_BE50. */
+/* LEN with the FX knob, from 0.25 to 64 steps in steps of 0.25.
+ * Roland turns the position v (0..255) into v × 498 / 255 + 1 hundredths of a step
+ * (0x6006_BE26..BE44), hence the maximum of 4.99; neither 0x6003_1244 nor playback
+ * has this limit (checked in the emulator up to 78 steps). v is recovered
+ * (Roland's formula is increasing, without duplicates): 256 positions × 25
+ * hundredths = 64 steps. Hook: "bl 0x6003_1244" at 0x6006_BE50. */
 void te_len_knob(void *obj, int a1, int a2, int a3, int note, int len)
 {
     int v = ((len - 1) * 255 + 497) / 498;
     te_len(obj, a1, a2, a3, note, (v + 1) * 25);
 }
 
-/* ---- chaîne des notes : entrée du moteur de son -------------------
- * Crochet : « b.w 0x0100_FFE6 » (dest 2 -> file du son, file = littéral
- * 0x0101_2F40) en 0x0101_2E5C, dans l'aiguillage du bus 0x0101_2E18 (via le
- * veneer ITCM v_dest2). Toute note jouée (pads, clavier : câble 1) ou lue
- * par le séquenceur (câble 8) passe ici avant le son ; l'enregistreur (dest
- * 4) ne la voit pas ici : on n'enregistre que les notes jouées.
- * Ordre : CHORD (dépliage, si CHORD.PAT) puis ARP (si ARP.PAT), sinon son.
- * Fonctions du bus (vérifiées pour ARP.PAT, voir mods/arp/arp.c) :
- * construire 0x0101_26BC(msg, paquet), libérer 0x0101_297A, extraire le
- * paquet 0x0101_26D4 ; message USB-MIDI si (msg[7] >> 1) == 3. */
+/* ---- note chain: sound engine entry -------------------
+ * Hook: "b.w 0x0100_FFE6" (dest 2 -> sound queue, queue = literal
+ * 0x0101_2F40) at 0x0101_2E5C, in the bus dispatch 0x0101_2E18 (through the
+ * ITCM veneer v_dest2). Every note played (pads, keyboard: cable 1) or read
+ * by the sequencer (cable 8) goes through here before the sound; the recorder (dest
+ * 4) does not see it here: only the notes played are recorded.
+ * Order: CHORD (expansion, if CHORD.PAT) then ARP (if ARP.PAT), otherwise sound.
+ * Bus functions (checked for ARP.PAT, see mods/arp/arp.c):
+ * build 0x0101_26BC(msg, packet), free 0x0101_297A, extract the
+ * packet 0x0101_26D4; USB-MIDI message if (msg[7] >> 1) == 3. */
 typedef void (*msg_build_t)(void *msg, const uint8_t *pkt);
 typedef void (*msg_free_t)(void *msg);
 typedef void (*msg_get_t)(void *msg, uint8_t *out);
@@ -1478,21 +1479,21 @@ static int deliver(void *q, void *msg)
 }
 
 /* ---- SIDECHAIN  -----------------------------------
- * Une note d'un pad source baisse le volume des pistes tone réglées sur ON,
- * puis le laisse remonter. Pas de détection du son : le DSP n'est pas touché.
+ * A note from a source pad lowers the volume of the tone tracks set to ON,
+ * then lets it come back up. No sound detection: the DSP is not touched.
  *
- * Volume : CC 11 (Expression), que Roland met à 127 sur les 16 canaux au
- * démarrage et ne touche plus ensuite (relevé dans l'émulateur, 1Bh Bch 0Bh
- * 7Fh). Level et Mix Level ne sont donc jamais modifiés. Le message part sur
- * le canal de la piste par la file du son, comme les notes d'ARP.PAT ; le
- * consommateur de la file le double pour la 2e voix (canal + 8).
- * File : 0x2001_5930, littéral 0x0101_2F40.
- * Horloge : « bl 0x0103_00C0(obj, 10) » en 0x0102_6FF0, tâche du séquenceur,
- * toutes les 10 ms même à l'arrêt (mesuré : 9,9994 à 10,0006 ms), par le
- * veneer ITCM v_tick10.
- * Prudence (gel décrit à l'arrêt d'urgence) : rien n'est envoyé si la valeur ne change pas, et
- * au plus SC_MAX pistes par pas de 10 ms.
- * Sources : pads choisis dans PAD EDIT (pad_src), sur toutes les pistes drum. */
+ * Volume: CC 11 (Expression), which Roland sets to 127 on the 16 channels at
+ * startup and never touches again (observed in the emulator, 1Bh Bch 0Bh
+ * 7Fh). Level and Mix Level are therefore never changed. The message goes out on
+ * the channel of the track through the sound queue, like the notes of ARP.PAT; the
+ * consumer of the queue doubles it for the 2nd voice (channel + 8).
+ * Queue: 0x2001_5930, literal 0x0101_2F40.
+ * Clock: "bl 0x0103_00C0(obj, 10)" at 0x0102_6FF0, sequencer task,
+ * every 10 ms even when stopped (measured: 9.9994 to 10.0006 ms), through the
+ * ITCM veneer v_tick10.
+ * Caution (freeze described at the emergency stop): nothing is sent if the value does not change, and
+ * at most SC_MAX tracks per 10 ms step.
+ * Sources: pads chosen in PAD EDIT (pad_src), on all drum tracks. */
 #define SND_Q      (*(void *const *)0x01012F40)
 #define fw_tick10  ((void (*)(void *, int))0x010300C1)
 #define SC_MAX     4
@@ -1519,9 +1520,9 @@ static void sc_send(void *q, int t)
     msg_free(m);
 }
 
-/* Note de chaque pad d'une piste drum : table 0x6022_77C0, lue par
- * 0x6003_744C(obj, pad) (littéral 0x6003_7454) ; les 16 notes relevées aussi
- * dans l'émulateur en frappant les pads. */
+/* Note of each pad of a drum track: table 0x6022_77C0, read by
+ * 0x6003_744C(obj, pad) (literal 0x6003_7454); the 16 notes were also observed
+ * in the emulator by hitting the pads. */
 #define PAD_NOTE ((const int8_t *)0x602277C0)
 static int sc_source(int t, int note)
 {
@@ -1536,7 +1537,7 @@ static void sc_fire(void *q)
     for (int t = 0; t < TE_NTRK; t++) {
         if (!sc_on(t)) continue;
         if (val[t][K_SCATT]) { sc_st[t] = SC_ATT; continue; }
-        sc_st[t] = SC_IDLE;                         /* le pas de 10 ms n'y touche pas */
+        sc_st[t] = SC_IDLE;                         /* the 10 ms step leaves it alone */
         sc_lvl[t] = sc_floor(t);
         sc_send(q, t);
         sc_st[t] = SC_REL;
@@ -1550,7 +1551,7 @@ void te_tick10(void *obj, int ms)
     for (int t = 0; t < TE_NTRK; t++) {
         int fl = sc_floor(t), d = SC_FULL - fl, l0 = sc_lvl[t], l = l0;
         uint8_t st0 = sc_st[t], st = st0;
-        if (!sc_on(t)) { st = SC_IDLE; l = SC_FULL; }   /* coupé : plein volume */
+        if (!sc_on(t)) { st = SC_IDLE; l = SC_FULL; }   /* off: full volume */
         else if (st == SC_ATT) {
             l -= d / (val[t][K_SCATT] ? val[t][K_SCATT] : 1) + 1;
             if (l <= fl) { l = fl; st = SC_REL; }
@@ -1558,10 +1559,10 @@ void te_tick10(void *obj, int ms)
             l += d / val[t][K_SCREL] + 1;
             if (l >= SC_FULL) { l = SC_FULL; st = SC_IDLE; }
         }
-        /* un pad frappé entre-temps (autre tâche) garde la priorité */
+        /* a pad hit in the meantime (another task) keeps priority */
         if (sc_st[t] == st0 && sc_lvl[t] == l0) { sc_lvl[t] = l; sc_st[t] = st; }
     }
-    if (panic_n) return;                            /* arrêt d'urgence : pas de mélange de CC */
+    if (panic_n) return;                            /* emergency stop: no mixing of CCs */
     ms_follow();
     for (int i = 0, n = 0; i < TE_NTRK && n < SC_MAX; i++) {
         int t = sc_next = (uint8_t)((sc_next + 1) % TE_NTRK);
@@ -1569,29 +1570,29 @@ void te_tick10(void *obj, int ms)
     }
 }
 
-/* ---- Clavier chromatique d'un pad de kit ------------
- * Piste drum, pads affichés (état écran 55 = 3), appui
- * sur NOTE = clavier jaune qui joue le dernier pad frappé (état 99, écrit par
- * 0x6003_7D3E ; PAD 1 si aucun pad n'a été frappé) ; NOTE de nouveau = retour aux 16 pads.
- * Touches comme le clavier d'une piste tone (table 0x6022_7570, relevée aussi à
- * l'écoute des notes) : pads 9 à 16 = touches blanches, 2 3 5 6 7 = noires,
- * pads 1 et 8 = octave, pad 4 sans rôle.
+/* ---- Chromatic keyboard of a kit pad ------------
+ * Drum track, pads displayed (screen state 55 = 3), pressing
+ * NOTE = yellow keyboard that plays the last pad hit (state 99, written by
+ * 0x6003_7D3E; PAD 1 if no pad has been hit); NOTE again = back to the 16 pads.
+ * Keys like the keyboard of a tone track (table 0x6022_7570, also observed by
+ * listening to the notes): pads 9 to 16 = white keys, 2 3 5 6 7 = black keys,
+ * pads 1 and 8 = octave, pad 4 unused.
  *
- * Hauteur : le pad joue toujours SA note ; juste avant, on envoie au moteur de
- * son le Key Offset (-24..24) voulu. Trame relevée dans l'émulateur en tournant
- * Key Offset dans PAD EDIT (pads 1, 2, 9, 16, pistes 1 et 3), 4 mots :
- *   91 9F D3 03 | A4 AB piste i | A7 09 00 valeur | 91 AB (i << 6 | piste)
- * piste = voix du moteur de son : + 8 si 0x6073_AAE0[piste] n'est pas nul (test de
- * Roland en 0x0101_8824 ; c'est le cas après un passage à Sound Src = CLIP).
- * i = note du pad - 0x15 ; 9 = place de Key Offset. Envoi comme Roland :
- * verrou 0x0101_6334 / 0x0101_634A (pris par 0x0101_8A28 autour de sa trame),
- * construire 0x0101_270C, envoyer 0x0101_100A(0x2000_0450, msg) (littéral
- * 0x0102_1858), libérer 0x0101_297A. Le réglage du kit n'est jamais modifié : la
- * valeur d'origine est lue dans la base et renvoyée à la fermeture. Lecture
- * comme 0x6007_864E : bloc 0xA9 + 5 x piste, banque (16, ou le clip), i, n° 0x8C0. */
+ * Pitch: the pad always plays ITS note; just before, the wanted Key Offset
+ * (-24..24) is sent to the sound engine. Frame observed in the emulator by turning
+ * Key Offset in PAD EDIT (pads 1, 2, 9, 16, tracks 1 and 3), 4 words:
+ *   91 9F D3 03 | A4 AB track i | A7 09 00 value | 91 AB (i << 6 | track)
+ * track = voice of the sound engine: + 8 if 0x6073_AAE0[track] is not zero (Roland's
+ * test at 0x0101_8824; it is the case after switching to Sound Src = CLIP).
+ * i = note of the pad - 0x15; 9 = place of Key Offset. Sent like Roland does:
+ * lock 0x0101_6334 / 0x0101_634A (taken by 0x0101_8A28 around its frame),
+ * build 0x0101_270C, send 0x0101_100A(0x2000_0450, msg) (literal
+ * 0x0102_1858), free 0x0101_297A. The kit setting is never changed: the
+ * original value is read in the database and sent back on closing. Read
+ * like 0x6007_864E: block 0xA9 + 5 x track, bank (16, or the clip), i, id 0x8C0. */
 #define KB_PADSTATE  55
 #define KB_LASTPAD   99
-#define KB_BOOTPAD   8                          /* PAD 9, choisi par Roland à l'allumage */
+#define KB_BOOTPAD   8                          /* PAD 9, chosen by Roland at power-on */
 #define KB_IDX(note) ((note) - 0x15)
 #define kb_lock      ((void (*)(void))0x01016335)
 #define kb_unlock    ((void (*)(void))0x0101634B)
@@ -1599,11 +1600,11 @@ void te_tick10(void *obj, int ms)
 #define kb_mfree     ((void (*)(void *))0x0101297B)
 #define kb_ring      ((void (*)(void *, void *))0x0101100B)
 #define KB_RINGOBJ   ((void *)0x20000450)
-#define fw_led       ((void (*)(int, int, uint32_t))0x6001E6B9)     /* (32 + pad, allumé, 0xRRGGBB) */
-#define fw_bright    ((uint32_t (*)(uint32_t))0x60027351)           /* luminosité des pads réglée */
+#define fw_led       ((void (*)(int, int, uint32_t))0x6001E6B9)     /* (32 + pad, lit, 0xRRGGBB) */
+#define fw_bright    ((uint32_t (*)(uint32_t))0x60027351)           /* pad brightness set by the user */
 #define fw_leds      ((void (*)(void *))0x60097A89)
-#define LED_REDRAW   (*(volatile uint16_t *)0x605C4E10)             /* bit 0x40 : couleurs des pads */
-#define KB_VOICE     ((const volatile uint32_t *)0x6073AAE0)        /* littéral 0x0101_8994 */
+#define LED_REDRAW   (*(volatile uint16_t *)0x605C4E10)             /* bit 0x40: pad colours */
+#define KB_VOICE     ((const volatile uint32_t *)0x6073AAE0)        /* literal 0x0101_8994 */
 #define KEY_NOTE     20
 enum { KB_NONE = -1, KB_DOWN = -2, KB_UP = -3 };
 static const int8_t kb_keys[16] = { KB_DOWN, 1, 3, KB_NONE, 6, 8, 10, KB_UP, 0, 2, 4, 5, 7, 9, 11, 12 };
@@ -1611,8 +1612,8 @@ static volatile int8_t kb_on, kb_trk, kb_pad, kb_oct, kb_base, kb_want, kb_held,
 
 static int kb_live(void) { return kb_on && cur_track() == kb_trk && fw_state(KB_PADSTATE) == 3; }
 
-/* Key Offset du kit, piste t, pad p. Le verrou pris par knb_open est celui de
- * kb_send (0x0101_6334, lu en KNB_DB + 20) : lisible aussi par le séquenceur. */
+/* Key Offset of the kit, track t, pad p. The lock taken by knb_open is the one of
+ * kb_send (0x0101_6334, read at KNB_DB + 20): so the sequencer can read it too. */
 static int kb_read_base(int t, int p)
 {
     uint32_t ctx[8];
@@ -1624,7 +1625,7 @@ static int kb_read_base(int t, int p)
     return v < -24 || v > 24 ? 0 : v;
 }
 
-/* pad laissé hors de la hauteur du kit, pour chacune des 2 voix d'une piste */
+/* pad left away from the pitch of the kit, for each of the 2 voices of a track */
 static uint8_t hp_moved[2][TE_NTRK][NSLOT];
 #define HP_MOVED(t, p) hp_moved[KB_VOICE[t] != 0][t][p]
 
@@ -1643,7 +1644,7 @@ static void kb_send(int t, int p, int base, int rel)
     kb_unlock();
 }
 
-/* Hauteur du pad p sur le clavier, hors de -24..24 si la touche ne joue rien. */
+/* Pitch of pad p on the keyboard, outside -24..24 if the key plays nothing. */
 static int kb_offset(int p)
 {
     int k = kb_keys[p & 15];
@@ -1651,9 +1652,9 @@ static int kb_offset(int p)
 }
 static int kb_ok(int off) { return off >= -24 && off <= 24; }
 
-/* Dernière touche jaune jouée, pour les pas posés ensuite en SEQ : code
- * de hauteur (0 = celle du kit). Oubliée dès qu'un pad est choisi parmi les 16,
- * ou que NOTE referme le clavier. */
+/* Last yellow key played, for the steps placed afterwards in SEQ: pitch
+ * code (0 = the one of the kit). Forgotten as soon as a pad is chosen among the 16,
+ * or when NOTE closes the keyboard. */
 static volatile int8_t sq_trk, sq_pad, sq_code;
 #define HP_CODE(rel) ((rel) ? (rel) + 25 : 0)
 
@@ -1664,7 +1665,7 @@ static void kb_close(void)
     LED_REDRAW |= 0x40;
 }
 
-/* Dernier pad joué ou choisi ; aucun depuis l'allumage : PAD 1. */
+/* Last pad played or chosen; none since power-on: PAD 1. */
 static int kb_target(void)
 {
     int p = fw_state(KB_LASTPAD);
@@ -1688,21 +1689,21 @@ static void kb_toggle(void)
     fw_popup(LCD, "CHROMATIC:", l, 700, 0);
 }
 
-static void kb_key(int key, int down)           /* touches, tâche de l'écran */
+static void kb_key(int key, int down)           /* buttons, screen task */
 {
     if (down) kb_arm = key == KEY_NOTE && fw_state(KB_PADSTATE) == 3 && is_drum(cur_track()) && !fw_key(0);
     else if (key == KEY_NOTE && kb_arm) { kb_arm = 0; kb_toggle(); }
 }
 
-static void kb_tick(void)                       /* 50 ms, tâche de l'écran */
+static void kb_tick(void)                       /* 50 ms, screen task */
 {
     if (!kb_on) return;
     if (!kb_live() || !is_drum(kb_trk)) { kb_close(); return; }
-    kb_base = (int8_t)kb_read_base(kb_trk, kb_pad);           /* Key Offset changé dans PAD EDIT */
+    kb_base = (int8_t)kb_read_base(kb_trk, kb_pad);           /* Key Offset changed in PAD EDIT */
 }
 
-/* Crochet : « bl 0x6003_744C(obj, pad) » en 0x6009_9B88, note d'un pad frappé
- * (piste drum) ; < 0 = rien n'est joué (0x6009_9B3A). */
+/* Hook: "bl 0x6003_744C(obj, pad)" at 0x6009_9B88, note of a pad hit
+ * (drum track); < 0 = nothing is played (0x6009_9B3A). */
 int te_pad_note(void *obj, int pad)
 {
     (void)obj;
@@ -1714,32 +1715,32 @@ int te_pad_note(void *obj, int pad)
     return PAD_NOTE[kb_pad];
 }
 
-/* Crochet : « bl 0x6009_BFDC(état, valeur) » en 0x6003_7D3E, pad frappé sur une
- * piste drum : retient le dernier pad (état 99). Clavier ouvert : le pad joué
- * reste le même, et les pads 1 et 8 changent l'octave. */
+/* Hook: "bl 0x6009_BFDC(state, value)" at 0x6003_7D3E, pad hit on a
+ * drum track: remembers the last pad (state 99). Keyboard open: the pad played
+ * stays the same, and pads 1 and 8 change the octave. */
 #define fw_set_state ((void (*)(int, int))0x6009BFDD)
 void te_pad_sel(int id, int v)
 {
     if (id == KB_LASTPAD) kb_played = 1;
     if (id != KB_LASTPAD || !kb_live()) {
-        if (id == KB_LASTPAD) sq_code = 0;      /* pad choisi parmi les 16 */
+        if (id == KB_LASTPAD) sq_code = 0;      /* pad chosen among the 16 */
         fw_set_state(id, v);
         return;
     }
     int k = kb_keys[v & 15], o = kb_oct + (k == KB_UP) - (k == KB_DOWN);
     if (k >= KB_NONE) return;
     if (o < -2) o = -2;
-    if (o > 1) o = 1;                           /* +1 : jusqu'à +24 demi-tons */
+    if (o > 1) o = 1;                           /* +1: up to +24 semitones */
     kb_oct = (int8_t)o;
     char l[24];
     scpy(l, "OCT SHIFT: "); sint(l + 11, o, 1);
     fw_popup(LCD, l, "", 700, 0);
 }
 
-/* Crochet : « bl 0x6009_7A88(obj) » en 0x6009_79B2, seul appel du dessin des
- * pads. Piste ou NOTE tenue : l'affichage de Roland (mutes) reste. Clavier ouvert,
- * on n'appelle PAS le dessin de Roland : redessiner ses couleurs avant le
- * jaune, à chaque frappe, faisait clignoter tout le clavier. */
+/* Hook: "bl 0x6009_7A88(obj)" at 0x6009_79B2, the only call that draws the
+ * pads. Track or NOTE held: Roland's display (mutes) stays. Keyboard open,
+ * Roland's drawing is NOT called: redrawing its colours before the
+ * yellow, on every hit, made the whole keyboard blink. */
 void te_leds(void *obj)
 {
     int kb = kb_live() && !fw_key(KEY_NOTE);
@@ -1747,22 +1748,22 @@ void te_leds(void *obj)
     if (!kb) { fw_leds(obj); return; }
     for (int i = 0; i < 16; i++) {
         int k = kb_keys[i];
-        uint32_t c = k < KB_NONE ? 0x40FFFF : 0xFFFF00;             /* octave cyan, touches jaunes */
-        if (fw_state(68 + i) == 1) c = 0xFFFFFF;                    /* pad enfoncé (état 68 + pad) */
-        /* octave : allumée seulement si on est descendu (pad 1) ou monté (pad 8) */
+        uint32_t c = k < KB_NONE ? 0x40FFFF : 0xFFFF00;             /* octave cyan, keys yellow */
+        if (fw_state(68 + i) == 1) c = 0xFFFFFF;                    /* pad pressed (state 68 + pad) */
+        /* octave: lit only after going down (pad 1) or up (pad 8) */
         int lit = k == KB_DOWN ? kb_oct < 0 : k == KB_UP ? kb_oct > 0 : kb_ok(kb_offset(i));
         fw_led(32 + i, lit, fw_bright(c));
     }
 }
 
-/* Suite de la chaîne pour une note p[4] : CHORD (dépliage) puis ARP, puis le son. */
+/* Rest of the chain for a note p[4]: CHORD (expansion) then ARP, then the sound. */
 static int note_out(void *q, void *msg, const uint8_t *p)
 {
     const te_chd_hdr_t *c = (const te_chd_hdr_t *)TE_CHD_HDR;
     uint8_t out[TE_NCH];
     int t = p[1] & 0x0F, on = (p[0] & 0x0F) == 9 && (p[1] & 0xF0) == 0x90 && p[3] != 0;
-    /* Piste drum : CHORD n'y fait rien, mais sa table des notes tenues avalait un pad
-     * frappé pendant que le séquenceur joue ce même pad. */
+    /* Drum track: CHORD does nothing there, but its table of held notes swallowed a pad
+     * hit while the sequencer is playing that same pad. */
     if (c->magic != TE_CHD_MAGIC || is_drum(t)) return deliver(q, msg);
     int n = c->expand(t, p[2] & 0x7F, on, out), r = 1;
     if (n > TE_NCH) n = TE_NCH;
@@ -1777,23 +1778,23 @@ static int note_out(void *q, void *msg, const uint8_t *p)
     return r;
 }
 
-/* ---- Hauteur dans les pas ----------------------------------------------
- * REC et SEQ gardent la hauteur
- * jouée au clavier jaune, une par pad et par pas, relative au Key Offset du kit
- * (changer ce réglage déplace toute la mélodie).
+/* ---- Pitch in the steps ----------------------------------------------
+ * REC and SEQ keep the pitch
+ * played on the yellow keyboard, one per pad and per step, relative to the Key Offset
+ * of the kit (changing that setting moves the whole melody).
  *
- * Rangement : dans l'octet SUB de la case (clip = [0x2000_0318 + 4 x piste] +
- * clip x 0x5C40 + 0x3C0 + pas x 0x60, SUB en +0x50 + case ; formule de
- * 0x0102_D188). SUB va de 0 à 4 ; octet = SUB + 5 x code, code 0 = hauteur du kit,
- * 1..49 = -24..+24 demi-tons. Un projet d'avant a donc le code 0 partout, et les
- * copies de pas, de clip et la sauvegarde, qui recopient l'octet, gardent la
- * hauteur (vérifié dans l'émulateur). Pistes drum seulement.
+ * Storage: in the SUB byte of the slot (clip = [0x2000_0318 + 4 x track] +
+ * clip x 0x5C40 + 0x3C0 + step x 0x60, SUB at +0x50 + slot; formula of
+ * 0x0102_D188). SUB goes from 0 to 4; byte = SUB + 5 x code, code 0 = pitch of the kit,
+ * 1..49 = -24..+24 semitones. Steps written without the mod therefore have code 0, and
+ * step copies, clip copies and saving, which copy the byte, keep the
+ * pitch (checked in the emulator). Drum tracks only.
  *
- * Écriture : tout passe par 0x0102_C4FC(piste, clip, pas, note, [sp] vélocité,
- * START, LEN, SUB, MUTE), appelé par REC (0x0102_EF58) et par l'écran (veneer
- * 0x6001_A31E, 3 appels de 0x6003_1EF4). */
-#define HP_CLIPS     ((uint8_t *const volatile *)0x20000318)         /* littéral 0x0102_C6B0 */
-#define HP_CURCLIP   ((const volatile int8_t *)0x6180020C)           /* littéral 0x0102_C6AC, + 12 */
+ * Writing: everything goes through 0x0102_C4FC(track, clip, step, note, [sp] velocity,
+ * START, LEN, SUB, MUTE), called by REC (0x0102_EF58) and by the screen (veneer
+ * 0x6001_A31E, 3 calls from 0x6003_1EF4). */
+#define HP_CLIPS     ((uint8_t *const volatile *)0x20000318)         /* literal 0x0102_C6B0 */
+#define HP_CURCLIP   ((const volatile int8_t *)0x6180020C)           /* literal 0x0102_C6AC, + 12 */
 typedef void (*hp_ins_t)(int, int, int, int, int, int, int, int, int);
 #define fw_ins       ((hp_ins_t)0x0102C4FD)
 #define fw_step_read ((void (*)(int, int, int, int8_t *))0x0102D189)
@@ -1807,7 +1808,7 @@ static int hp_pad(int note)
     return -1;
 }
 
-/* Case 0 du pas : notes en +0x10, SUB en +0x50. */
+/* Slot 0 of the step: notes at +0x10, SUB at +0x50. */
 static uint8_t *hp_step(int t, int clip, int step)
 {
     if (t < 0 || t >= TE_NTRK || step < 0 || step > 127) return 0;
@@ -1816,7 +1817,7 @@ static uint8_t *hp_step(int t, int clip, int step)
     return HP_CLIPS[t] + clip * 0x5C40 + 0x3C0 + step * 0x60;
 }
 
-/* Code de hauteur de la note dans ce pas ; -1 si elle n'y est pas. */
+/* Pitch code of the note in this step; -1 if it is not there. */
 static int hp_cell_code(int t, int clip, int step, int note)
 {
     const uint8_t *c = hp_step(t, (int16_t)clip, (uint16_t)step);
@@ -1827,8 +1828,8 @@ static int hp_cell_code(int t, int clip, int step, int note)
 
 static int hp_sub(int t, int sub, int code) { return code > 0 && is_drum(t) ? (sub & 0xFF) % 5 + 5 * code : sub; }
 
-/* Pas écrit par l'écran. Dans l'ordre : hauteur imposée (LEN), celle
- * que la note avait déjà dans ce pas, la dernière touche jaune. */
+/* Step written by the screen. In order: forced pitch (LEN), the one
+ * the note already had in this step, the last yellow key. */
 void te_ins_ui(int t, int clip, int step, int note, int vel, int start, int len, int sub, int mute)
 {
     int c = hp_force;
@@ -1837,11 +1838,11 @@ void te_ins_ui(int t, int clip, int step, int note, int vel, int start, int len,
     fw_ins(t, clip, step, note, vel, start, len, hp_sub(t, sub, c), mute);
 }
 
-/* REC. Roland note une frappe dans la liste du pas en cours (obj + 156 x piste :
- * 16 x {note, vélocité, START, fin} en +0x1C, drapeaux en +0x0C) ou, après la
- * moitié du pas, du pas suivant (+0x5C), et ignore une 2e frappe du même pad dans
- * le même pas. Les pas sont écrits au passage au pas suivant. On suit donc ses
- * listes : la hauteur n'est retenue que si la frappe l'a été. */
+/* REC. Roland notes a hit in the list of the current step (obj + 156 x track:
+ * 16 x {note, velocity, START, end} at +0x1C, flags at +0x0C) or, after the
+ * middle of the step, of the next step (+0x5C), and ignores a 2nd hit of the same pad in
+ * the same step. Steps are written when moving on to the next step. So we follow its
+ * lists: the pitch is kept only if the hit was. */
 static uint8_t rec_code[TE_NTRK][2][NSLOT];
 
 static uint32_t rec_find(const uint8_t *e, int list, int note)
@@ -1882,11 +1883,11 @@ void te_ins_live(int t, int clip, int step, int note, int vel, int start, int le
     fw_ins(t, clip, step, note, vel, start, len, p < 0 ? sub : hp_sub(t, sub, rec_code[t][0][p]), mute);
 }
 
-/* STEP EDIT et couleurs des pas : SUB sans la hauteur. Crochets dans les 2 fonctions
- * propres à SUB (0x6003_14EE, 0x6003_1552) et dans celle des 4 boutons
- * (0x6005_1580 : lit, met à l'échelle, écrit n'importe quel paramètre), où STEP EDIT
- * passe quand on tourne SUB (relevé dans l'émulateur). -4 y veut dire « le pas choisi » :
- * traduit par 0x6009_C7FC, comme dans 0x6009_CB2C. */
+/* STEP EDIT and step colours: SUB without the pitch. Hooks in the 2 functions
+ * specific to SUB (0x6003_14EE, 0x6003_1552) and in the one of the 4 knobs
+ * (0x6005_1580: reads, scales, writes any parameter), which STEP EDIT
+ * goes through when SUB is turned (observed in the emulator). There, -4 means "the chosen step":
+ * translated by 0x6009_C7FC, as in 0x6009_CB2C. */
 #define fw_set_param5 ((void (*)(int, int, int, int, int))0x6009CB9D)
 #define fw_where      ((int (*)(int))0x6009C7FD)
 static int is_sub(int grp, int id) { return grp >= 0xA1 && grp < 0xA1 + TE_NTRK && id >= 0x69A && id < 0x69A + NSLOT; }
@@ -1897,16 +1898,16 @@ static uint8_t *sub_at(int grp, int id, int step, int clip)
     return c ? c + 0x50 + (id - 0x69A) : 0;
 }
 
-/* Lu dans le clip même : 0x6009_CB2C rend 0 pour une valeur hors de 0..4. */
+/* Read in the clip itself: 0x6009_CB2C returns 0 for a value outside 0..4. */
 int te_get_sub(int grp, int id, int step, int clip)
 {
     const uint8_t *c = sub_at(grp, id, step, clip);
     return c ? *c % 5 : fw_get_param(grp, id, step, clip);
 }
 
-/* Texte d'un réglage à l'écran (0x6009_BD90) : Roland lit la valeur une 1re fois
- * (0x6009_BDEE), puis la relit par 0x6003_839C (0x6009_BE78) pour en faire le texte.
- * La 1re lecture dit si c'est un SUB, la 2e rend alors la valeur sans hauteur. */
+/* Text of a setting on the screen (0x6009_BD90): Roland reads the value a 1st time
+ * (0x6009_BDEE), then reads it again through 0x6003_839C (0x6009_BE78) to make the text.
+ * The 1st read tells if it is a SUB, the 2nd then returns the value without the pitch. */
 static int shown_sub = -1;
 int te_shown(int grp, int id, int step, int clip)
 {
@@ -1929,18 +1930,18 @@ void te_set_sub(int grp, int id, int v, int step, int clip)
     if (k && v >= 0 && v < 5) *c = (uint8_t)(v + 5 * k);
 }
 
-/* ---- Rotation des pas d'un seul pad ------------------------------------
- * NOTE UTILITY, piste drum, ligne ShiftNote
- * Left ou Right : SHIFT + molette tourne les pas du seul pad choisi, un cran par
- * pas, dans le sens de la molette. Le clic garde la rotation de tout le clip.
- * Écran 96 (relevé dans l'émulateur) ; ses touches sont en 0x6009_0FE0, la ligne
- * choisie en 0x602D_7CEC (littéral 0x6009_10E4 : 0 Left, 1 Right, 2 Quantize). Une
- * piste tone a un autre écran (0x6007_DE90). SHIFT + molette y sautait de 10 lignes.
- * Clip choisi = état 29 (0x6005_51B4) ; longueur = param 0xC5 + piste, n° 0x59D,
- * comme la rotation de Roland (0x6005_5168 -> 0x6003_1558). Pad = état 99, celui des
- * pas posés en SEQ. Écriture par les fonctions de Roland : 0x0102_C4FC (remplace la
- * note du pas) et 0x0102_C7D4(piste, clip, pas, note) (efface) ; la case entière suit
- * (probabilité, vélocité, START, LEN, SUB et hauteur). */
+/* ---- Rotating the steps of a single pad ------------------------------------
+ * NOTE UTILITY, drum track, line ShiftNote
+ * Left or Right: SHIFT + wheel rotates the steps of the chosen pad only, one step per
+ * detent, in the direction of the wheel. Clicking keeps the rotation of the whole clip.
+ * Screen 96 (observed in the emulator); its buttons are at 0x6009_0FE0, the chosen
+ * line at 0x602D_7CEC (literal 0x6009_10E4: 0 Left, 1 Right, 2 Quantize). A
+ * tone track has another screen (0x6007_DE90). There, SHIFT + wheel used to jump 10 lines.
+ * Chosen clip = state 29 (0x6005_51B4); length = param 0xC5 + track, id 0x59D,
+ * like Roland's rotation (0x6005_5168 -> 0x6003_1558). Pad = state 99, the one of the
+ * steps placed in SEQ. Written with Roland's functions: 0x0102_C4FC (replaces the
+ * note of the step) and 0x0102_C7D4(track, clip, step, note) (erases); the whole slot follows
+ * (probability, velocity, START, LEN, SUB and pitch). */
 #define SCR_NOTEUTIL 96
 #define NU_LINE      (*(const volatile int32_t *)0x602D7CEC)
 #define fw_erase     ((void (*)(int, int, int, int))0x0102C7D5)
@@ -1961,7 +1962,7 @@ static int rot_pad(int t, int clip, int len, int note, int right)
     }
     for (int s = 0; n && s < len; s++) {
         int from = right ? (s ? s - 1 : len - 1) : (s + 1 < len ? s + 1 : 0);
-        const uint8_t *c = old[from].c;             /* MUTE, note, vélocité, START, LEN, SUB */
+        const uint8_t *c = old[from].c;             /* MUTE, note, velocity, START, LEN, SUB */
         if (old[from].on) fw_ins(t, clip, s, note, c[2], (int8_t)c[3], c[4], c[5], c[0]);
         else if (old[s].on) fw_erase(t, clip, s, note);
     }
@@ -1983,38 +1984,38 @@ static int rot_wheel(int d)
     return 1;
 }
 
-/* COPY NOTE / PASTE NOTE de Roland (0x6005_4CA8) recréent la note sans SUB, mais
- * sont appelés par une touche de la MC-707 (n° 54) que la MC-101 n'a pas. */
+/* Roland's COPY NOTE / PASTE NOTE (0x6005_4CA8) create the note again without SUB, but
+ * are called by a button of the MC-707 (id 54) that the MC-101 does not have. */
 
-/* ---- Moteur euclidien par pad de kit -----------------------------------
- * Comme le mode EUCLIDEAN
- * du Digitone II (manuel, p. 46) : deux générateurs, une rotation chacun, une
- * rotation commune, un opérateur ; en plus la longueur du cycle et la vélocité.
+/* ---- Euclidean engine per kit pad -----------------------------------
+ * Like the EUCLIDEAN mode
+ * of the Digitone II (manual, p. 46): two generators, one rotation each, a
+ * common rotation, an operator; plus the length of the cycle and the velocity.
  *
- * Rangement : dans le clip (0x5C40 octets, sauvé et copié en entier par Roland),
- * les 112 derniers octets, 7 par pad, à +0x5BD0. Ce bloc de 128 octets (+0x5BC0)
- * est le groupe 0x14 + 7 x piste : seuls ses 9 premiers octets ont un paramètre
- * (n° 0x720..0x728). Relevé pour les 279 groupes : fonction d'adresse de chaque
- * groupe (table 0x0103_0894, 16 octets par groupe) exécutée dans l'émulateur ;
- * aucun autre groupe ne finit dans ce bloc.
- *   +0 Pulse 1 ^ 4, bit 7 = ON   +1 Pulse 2         +2 Rotate 1, bit 7 = opérateur bit 0
- *   +3 Rotate 2, bit 7 = opérateur bit 1   +4 Rotate All   +5 Length (0 = CLIP)
+ * Storage: in the clip (0x5C40 bytes, saved and copied as a whole by Roland),
+ * the last 112 bytes, 7 per pad, at +0x5BD0. This 128-byte block (+0x5BC0)
+ * is group 0x14 + 7 x track: only its first 9 bytes have a parameter
+ * (ids 0x720..0x728). Surveyed for the 279 groups: address function of each
+ * group (table 0x0103_0894, 16 bytes per group) run in the emulator;
+ * no other group ends in this block.
+ *   +0 Pulse 1 ^ 4, bit 7 = ON   +1 Pulse 2         +2 Rotate 1, bit 7 = operator bit 0
+ *   +3 Rotate 2, bit 7 = operator bit 1   +4 Rotate All   +5 Length (0 = CLIP)
  *   +6 Velocity ^ 100
- * Un clip neuf (que des 0) a donc : OFF, 4 coups, OR, CLIP, vélocité 100.
+ * A new clip (all 0) therefore has: OFF, 4 pulses, OR, CLIP, velocity 100.
  *
- * Lecture : Roland lit les 16 cases de chaque pas (probabilité puis contenu). Pour
- * un pad en EUCL, ses cases sont rendues vides, et ses coups calculés prennent les
- * cases libres : tout le reste (mute, sidechain, gate, swing) suit le chemin normal
- * d'un pas. Rien n'est écrit dans les pas. */
+ * Playback: Roland reads the 16 slots of each step (probability then contents). For
+ * a pad in EUCL, its slots are returned empty, and its computed hits take the
+ * free slots: everything else (mute, sidechain, gate, swing) follows the normal path
+ * of a step. Nothing is written to the steps. */
 #define EC_OFF       0x5BD0
 #define EC_SIZE      7
-#define EC_LENB      0x301                      /* longueur du clip : n° 0x59D, groupe 0x10 = clip + 0x300 */
-#define EC_NMUTE     0x310                      /* note muette dans le clip, lue par 0x0102_D1DE..D1F0 */
-#define EC_TRK(t)    ((const volatile uint8_t *)0x61991810 + 256 * (t))         /* littéral 0x0102_D328 */
-#define EC_TRK_ON    0x218                      /* 0 : la piste ne joue rien (0x0102_D72E) */
-#define EC_TRK_MUTE  0x22C                      /* + pad : pad muté (0x0102_D21A..D31A ; pad 9 = +0x234) */
-#define EC_GATE      80                         /* longueur d'un pas posé en SEQ */
-#define fw_clip_mark ((void (*)(int, int))0x01016303)                   /* (piste, clip) : clip modifié, comme 0x0102_C22A */
+#define EC_LENB      0x301                      /* clip length: id 0x59D, group 0x10 = clip + 0x300 */
+#define EC_NMUTE     0x310                      /* note muted in the clip, read by 0x0102_D1DE..D1F0 */
+#define EC_TRK(t)    ((const volatile uint8_t *)0x61991810 + 256 * (t))         /* literal 0x0102_D328 */
+#define EC_TRK_ON    0x218                      /* 0: the track plays nothing (0x0102_D72E) */
+#define EC_TRK_MUTE  0x22C                      /* + pad: muted pad (0x0102_D21A..D31A; pad 9 = +0x234) */
+#define EC_GATE      80                         /* length of a step placed in SEQ */
+#define fw_clip_mark ((void (*)(int, int))0x01016303)                   /* (track, clip): clip modified, like 0x0102_C22A */
 
 static uint8_t *ec_clip(int t, int clip) { uint8_t *c = hp_step(t, clip, 0); return c ? c - 0x3C0 : 0; }
 
@@ -2050,12 +2051,12 @@ static void ec_put(uint8_t *e, int k, int v)
     }
 }
 
-/* k coups répartis sur n pas, le premier sur le pas 0, décalés de r pas. */
+/* k hits spread over n steps, the first on step 0, shifted by r steps. */
 static int ec_gen(int i, int n, int k, int r)
 {
     i = (i - r) % n;
     if (i < 0) i += n;
-    return i * k % n < k;                       /* k >= n : tous les pas */
+    return i * k % n < k;                       /* k >= n: every step */
 }
 
 static int ec_hit(const uint8_t *clip, int p, int step)
@@ -2075,9 +2076,9 @@ static int ec_hit(const uint8_t *clip, int p, int step)
     }
 }
 
-/* Ce que Roland doit lire dans chacune des 16 cases du pas : -1 = sa vraie case,
- * -2 = vide, 0..15 = coup calculé de ce pad. Refait à la case 0 de chaque pas (le
- * pas en cours, puis le suivant), donc un réglage tourné s'entend au pas d'après. */
+/* What Roland must read in each of the 16 slots of the step: -1 = its real slot,
+ * -2 = empty, 0..15 = computed hit of this pad. Rebuilt at slot 0 of each step (the
+ * current step, then the next one), so a setting being turned is heard on the next step. */
 static int8_t ec_map[NSLOT];
 static uint8_t ec_vel[NSLOT];
 
@@ -2103,7 +2104,7 @@ static void ec_plan(int t, int step)
     }
 }
 
-/* Probabilité (0x0102_D728) : 0 = joue toujours, 100 = ne joue pas. */
+/* Probability (0x0102_D728): 0 = always plays, 100 = does not play. */
 static int ec_prob(int t, int step, int slot)
 {
     if (t < 0 || t >= TE_NTRK || slot < 0 || slot >= NSLOT) return fw_step_prob(t, step, slot);
@@ -2112,10 +2113,10 @@ static int ec_prob(int t, int step, int slot)
     return ec_map[slot] >= 0 && EC_TRK(t)[EC_TRK_ON] ? 0 : 100;
 }
 
-/* Crochet de la 2e lecture de probabilité (pas suivant, 0x0102_BAC8). */
+/* Hook of the 2nd probability read (next step, 0x0102_BAC8). */
 int te_read_prob2(int t, int step, int slot) { return ec_prob(t, step, slot); }
 
-/* Contenu d'une case (0x0102_D188) : note, vélocité, START, longueur, SUB. */
+/* Contents of a slot (0x0102_D188): note, velocity, START, length, SUB. */
 static void ec_step_read(int t, int step, int slot, int8_t *out)
 {
     int g = t >= 0 && t < TE_NTRK && slot >= 0 && slot < NSLOT ? ec_map[slot] : -1;
@@ -2125,10 +2126,10 @@ static void ec_step_read(int t, int step, int slot, int8_t *out)
     out[2] = 0; out[3] = EC_GATE; out[4] = 0;
 }
 
-/* Clip créé, effacé, ou projet neuf : l'officiel remet ses propres octets aux valeurs
- * de départ, pas les nôtres. Ses 4 chemins (0x0101_9A90, 0x0101_A4EE, 0x0101_A55A
- * = 0x0101_A53C « clip créé ou effacé », 0x0101_A99A) finissent par 0x0101_98E2(obj,
- * piste, clip), qui commence par « bl 0x0101_6302(piste, clip) » en 0x0101_98EC. */
+/* Clip created, deleted, or new project: the official firmware resets its own bytes to
+ * their initial values, not ours. Its 4 paths (0x0101_9A90, 0x0101_A4EE, 0x0101_A55A
+ * = 0x0101_A53C "clip created or deleted", 0x0101_A99A) end with 0x0101_98E2(obj,
+ * track, clip), which starts with "bl 0x0101_6302(track, clip)" at 0x0101_98EC. */
 void te_clip_init(int t, int clip)
 {
     fw_clip_mark(t, clip);
@@ -2136,7 +2137,7 @@ void te_clip_init(int t, int clip)
     for (int i = 0; c && i < EC_SIZE * NSLOT; i++) c[EC_OFF + i] = 0;
 }
 
-/* Page EUCL EDIT : clip choisi (état 29) de la piste choisie, pad choisi (état 99). */
+/* EUCL EDIT page: chosen clip (state 29) of the chosen track, chosen pad (state 99). */
 static uint8_t *ec_sel(int *t, int *clip)
 {
     int p = fw_state(KB_LASTPAD);
@@ -2163,10 +2164,10 @@ static void ec_ui_set(int k, int v)
     LED_REDRAW |= 0x40;
 }
 
-/* Couleurs des 16 pas en SEQ : « bl 0x6001_E6B8(32 + i, mode, couleur) » en
- * 0x6009_8996 (mode 1) et 0x6009_89B2 (mode 3 : pas en train d'être joué). Premier pas
- * affiché = 0x6003_7038(0x60A9_4430), comme l'officiel en 0x6009_88FA. Pad en EUCL :
- * coups calculés en bleu, ses pas masqués (rouges) éteints, le reste inchangé. */
+/* Colours of the 16 steps in SEQ: "bl 0x6001_E6B8(32 + i, mode, colour)" at
+ * 0x6009_8996 (mode 1) and 0x6009_89B2 (mode 3: step being played). First step
+ * displayed = 0x6003_7038(0x60A9_4430), like the official firmware at 0x6009_88FA. Pad in EUCL:
+ * computed hits in blue, its hidden steps (red) off, the rest unchanged. */
 #define fw_seq_first ((int (*)(void *))0x60037039)
 #define SEQ_VIEW     ((void *)0x60A94430)
 void te_led_step(int id, int mode, uint32_t c)
@@ -2183,20 +2184,20 @@ void te_led_step(int id, int mode, uint32_t c)
     fw_led(id, mode, c);
 }
 
-/* Lecture. Au début de chaque pas, Roland lit ses 16 cases (0x0102_B932) puis
- * celles du pas suivant (0x0102_BAFE) pour les notes en avance (START négatif, SUB
- * à 0), jouées pendant le pas en cours. On lui rend SUB seul, et on garde pour
- * chaque pad la hauteur du pas en cours, le nombre de notes qu'il doit encore
- * jouer (SUB le répète), et la hauteur de la note en avance. Le tirage de
- * probabilité, appelé avant chaque case du pas en cours (0x0102_B8FC), sert de
- * début de pas : tout ce que le pas d'avant n'a pas joué (pad muté, note jouée à la
- * main par-dessus en REC) est oublié. */
+/* Playback. At the start of each step, Roland reads its 16 slots (0x0102_B932) then
+ * those of the next step (0x0102_BAFE) for the early notes (negative START, SUB
+ * at 0), played during the current step. We return SUB alone, and keep for
+ * each pad the pitch of the current step, the number of notes it still has to
+ * play (SUB repeats it), and the pitch of the early note. The probability
+ * draw, called before each slot of the current step (0x0102_B8FC), marks the
+ * start of a step: everything the previous step did not play (muted pad, note played by
+ * hand over it in REC) is forgotten. */
 static struct { uint8_t cur, left, next, wait, early, was; } hp[TE_NTRK][NSLOT];
 
 static void ms_step(int step);
 static void ms_step_note(int n);
 static void hz_step_note(int n);
-static uint8_t hz_first;                            /* 1re note du pas de HARMONIZER */
+static uint8_t hz_first;                            /* 1st note of the HARMONIZER step */
 int te_read_prob(int t, int step, int slot)
 {
     if (!slot && t >= 0 && t < TE_NTRK)
@@ -2219,7 +2220,7 @@ void te_read_cur(int t, int step, int slot, int8_t *out)
     out[4] = (int8_t)sub;
     if (out[0] < 0 || t < 0 || t >= TE_NTRK || (p = hp_pad(out[0])) < 0) return;
     hp[t][p].cur = (uint8_t)(c / 5);
-    /* en avance et déjà jouée pendant le pas d'avant : plus rien à jouer */
+    /* early and already played during the previous step: nothing left to play */
     hp[t][p].left = sub ? (sub == 4 ? 2 : (uint8_t)(sub + 1)) : !(out[2] < 0 && hp[t][p].was);
 }
 
@@ -2233,7 +2234,7 @@ void te_read_next(int t, int step, int slot, int8_t *out)
     hp[t][p].wait = 1;
 }
 
-/* Hauteur de la note que le séquenceur joue maintenant, en demi-tons. */
+/* Pitch of the note the sequencer is playing now, in semitones. */
 static int hp_play(int t, int p)
 {
     int c = hp[t][p].cur;
@@ -2242,35 +2243,35 @@ static int hp_play(int t, int p)
     return c ? c - 25 : 0;
 }
 
-/* ---- Piste MASTER ---------------------------------------------------------
- * Une piste comme MASTER de l'OP-Z,
- * sans son, dont la note transpose les pistes choisies. C4 (60) = rien.
+/* ---- MASTER track ---------------------------------------------------------
+ * A track like MASTER on the OP-Z,
+ * without sound, whose note transposes the chosen tracks. C4 (60) = nothing.
  *
- * C'est une piste tone dont la case 0 vaut M_MAGIC ; ses notes s'arrêtent dans
- * te_dest2. Les autres pistes sont transposées APRÈS CHORD et ARP (te_out, appelé
- * aussi par ARP.PAT) : un arpège tenu suit. L'enregistreur est en amont : il garde
- * la note jouée. Une note déjà en cours suit aussi, sans nouvelle attaque (ms_sync). Piste drum : la
- * note choisit le pad, on déplace donc son Key Offset (kb_send).
+ * It is a tone track whose slot 0 is M_MAGIC; its notes stop in
+ * te_dest2. The other tracks are transposed AFTER CHORD and ARP (te_out, also called
+ * by ARP.PAT): a held arpeggio follows. The recorder is upstream: it keeps
+ * the note played. A note already sounding follows too, without a new attack (ms_sync). Drum track: the
+ * note chooses the pad, so its Key Offset is moved instead (kb_send).
  *
- * Ordre : à chaque tick 0x0102_F374 avance les pistes de 0 à 7 (« bl 0x0102_AE78 » en
- * 0x0102_F3DA, objets de 0x730 octets, n° de piste en +0x20). On avance la piste
- * MASTER la première, pour qu'un pas agisse sur les notes du même pas.
+ * Order: on each tick 0x0102_F374 advances the tracks from 0 to 7 ("bl 0x0102_AE78" at
+ * 0x0102_F3DA, objects of 0x730 bytes, track number at +0x20). The MASTER track
+ * is advanced first, so that a step acts on the notes of the same step.
  *
- * Vitesse : durée d'un pas en ticks (u16, +6), calculée par 0x0102_D988(piste, obj),
- * « bl » en 0x0102_B62C ; on la multiplie par 2, 4, 8 ou 16. L'officiel sait déjà
- * changer cette durée en lecture (Scale du clip), en gardant le pas en cours. */
+ * Speed: duration of a step in ticks (u16, +6), computed by 0x0102_D988(track, obj),
+ * "bl" at 0x0102_B62C; it is multiplied by 2, 4, 8 or 16. The official firmware can already
+ * change this duration during playback (Scale of the clip), keeping the current step. */
 #define MS_CENTER    60
 #define TRK_OBJ      0x730
 #define fw_seq_trk   ((void (*)(uint8_t *))0x0102AE79)
 #define fw_step_prm  ((void (*)(int, uint16_t *))0x0102D989)
-static volatile int8_t ms_seq = -1, ms_live = -1;   /* note de la séquence, du clavier */
-static volatile uint32_t ms_down[2][4];             /* touches tenues : séquence, clavier */
-static uint8_t ms_first;                            /* 1re note du pas */
-static uint8_t ms_cur[TE_NTRK][128] __attribute__((aligned(4))), ms_cnt[TE_NTRK][128];     /* hauteur jouée + 1 ; notes par hauteur */
-static volatile int8_t ms_bend[TE_NTRK];            /* Pitch Bend envoyé, en demi-tons */
-static uint8_t ms_wide[TE_NTRK];                    /* Bend Range mis à 24 par nous */
-static uint8_t ms_voice[TE_NTRK];                   /* voix de la piste (KB_VOICE) qui a reçu ce Pitch Bend */
-static uint16_t ms_idle[TE_NTRK];                   /* passages de 10 ms sans note tenue */
+static volatile int8_t ms_seq = -1, ms_live = -1;   /* note of the sequence, of the keyboard */
+static volatile uint32_t ms_down[2][4];             /* held keys: sequence, keyboard */
+static uint8_t ms_first;                            /* 1st note of the step */
+static uint8_t ms_cur[TE_NTRK][128] __attribute__((aligned(4))), ms_cnt[TE_NTRK][128];     /* pitch played + 1; notes per pitch */
+static volatile int8_t ms_bend[TE_NTRK];            /* Pitch Bend sent, in semitones */
+static uint8_t ms_wide[TE_NTRK];                    /* Bend Range set to 24 by us */
+static uint8_t ms_voice[TE_NTRK];                   /* voice of the track (KB_VOICE) that received this Pitch Bend */
+static uint16_t ms_idle[TE_NTRK];                   /* 10 ms passes without a held note */
 
 static int ms_lowest(int w)
 {
@@ -2278,9 +2279,9 @@ static int ms_lowest(int w)
     return -1;
 }
 
-/* Note de MASTER, clavier (live) ou séquence. Relâchée ou finie : la transposition
- * s'annule, ou revient à la plus grave des touches encore tenues.
- * LATCH ne vaut que pour la séquence, lue au début du pas (ms_step_note). */
+/* MASTER note, keyboard (live) or sequence. Released or finished: the transposition
+ * is cancelled, or goes back to the lowest of the keys still held.
+ * LATCH only applies to the sequence, read at the start of the step (ms_step_note). */
 static void ms_note(int n, int on, int live)
 {
     volatile uint32_t *d = &ms_down[live][n >> 5];
@@ -2291,8 +2292,8 @@ static void ms_note(int n, int on, int live)
     if (*cur == n) *cur = (int8_t)ms_lowest(live);
 }
 
-/* LATCH : note calée sur le début du pas (la plus grave s'il y en a plusieurs),
- * tenue jusqu'à la suivante ou à la fin de la mesure, 16 pas de cette piste. */
+/* LATCH: note locked to the start of the step (the lowest if there are several),
+ * held until the next one or the end of the bar, 16 steps of this track. */
 static void ms_step(int step)
 {
     ms_first = 1;
@@ -2305,15 +2306,15 @@ static void ms_step_note(int n)
     ms_first = 0;
 }
 
-/* ---- Piste HARMONIZER -----------------------------------------------------
- * D'après l'Harmonizer de l'OXI One : une
- * piste sans son où l'on écrit ou joue des accords ; les pistes tone choisies gardent
- * leur rythme et prennent leurs notes dans l'accord. Appliqué dans ms_map, avant MASTER.
+/* ---- HARMONIZER track -----------------------------------------------------
+ * After the Harmonizer of the OXI One: a
+ * track without sound where chords are written or played; the chosen tone tracks keep
+ * their rhythm and take their notes from the chord. Applied in ms_map, before MASTER.
  *
- * Clavier (prioritaire) : l'accord est l'ensemble des touches tenues. Il ne rétrécit pas
- * quand on lâche les doigts un par un ; tout relâché, il s'annule. Séquence : accord lu au début du pas, avant les autres pistes ; un pas
- * vide garde le dernier accord, l'arrêt l'oublie. */
-static volatile uint32_t hz_down[4], hz_key[4], hz_seq[4];     /* touches tenues, accord du clavier, de la séquence */
+ * Keyboard (has priority): the chord is the set of held keys. It does not shrink
+ * when fingers are lifted one by one; once everything is released, it is cancelled. Sequence: chord read at the start of the step, before the other tracks; an empty
+ * step keeps the last chord, stopping forgets it. */
+static volatile uint32_t hz_down[4], hz_key[4], hz_seq[4];     /* held keys, chord of the keyboard, of the sequence */
 
 static void hz_zero(volatile uint32_t *b) { for (int i = 0; i < 4; i++) b[i] = 0; }
 
@@ -2332,11 +2333,11 @@ static void hz_step_note(int n)
     hz_seq[n >> 5] |= 1u << (n & 31);
 }
 
-/* Note de l'accord pour une note de la piste t.
- * NEAR : la note de l'accord la plus proche, toutes octaves confondues (écart <= 6).
- * DEGREE : do = 1re note de l'accord en partant du bas, ré = 2e, mi = 3e... (une touche
- * noire compte comme la blanche du dessous), puis l'accord recommence à l'octave ; C4
- * donne la 1re note telle qu'elle est jouée. Écart limité à Max Octave (0 : la plus proche). */
+/* Chord note for a note of track t.
+ * NEAR: the closest note of the chord, all octaves included (distance <= 6).
+ * DEGREE: C = 1st note of the chord from the bottom, D = 2nd, E = 3rd... (a black
+ * key counts as the white one below), then the chord starts again an octave up; C4
+ * gives the 1st note exactly as played. Distance limited to Max Octave (0: the closest). */
 static int hz_map(int t, int note)
 {
     static const uint8_t deg[12] = { 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6 };
@@ -2375,7 +2376,7 @@ static void ms_forget(void)
     for (int t = 0; t < TE_NTRK; t++) for (int n = 0; n < 128; n++) ms_cur[t][n] = ms_cnt[t][n] = 0;
 }
 
-/* 50 ms : lecture arrêtée = retour à 0 ; piste MASTER effacée = tout oublier. */
+/* 50 ms: playback stopped = back to 0; MASTER track deleted = forget everything. */
 static void ms_tick(void)
 {
     static uint8_t was;
@@ -2383,11 +2384,11 @@ static void ms_tick(void)
     if (was && !run) { ms_seq_off(); hz_zero(hz_seq); }
     was = run;
     if (harm < 0) { hz_zero(hz_down); hz_zero(hz_key); hz_zero(hz_seq); }
-    if (fw_cur_scr() == SCR_TEMENU && sp_of(cur_track()) >= 0) ms_open();     /* sa page, sans menu */
+    if (fw_cur_scr() == SCR_TEMENU && sp_of(cur_track()) >= 0) ms_open();     /* its page, without the menu */
     if (master < 0 && (ms_seq >= 0 || ms_live >= 0)) { ms_seq_off(); ms_live = -1; ms_down[1][0] = ms_down[1][1] = ms_down[1][2] = ms_down[1][3] = 0; }
 }
 
-/* Écart en demi-tons de la note en cours ; piste MASTER mutée : 0. */
+/* Interval in semitones of the current note; MASTER track muted: 0. */
 static int ms_semi(int t)
 {
     int m = master, n = ms_live >= 0 ? ms_live : ms_seq;
@@ -2396,7 +2397,7 @@ static int ms_semi(int t)
 }
 static int ms_drum(int t) { return ms_semi(t); }
 
-/* Degré n° i de la gamme (0 = tonique) <-> demi-tons depuis la tonique. */
+/* Degree number i of the scale (0 = tonic) <-> semitones from the tonic. */
 static int ms_degree(uint16_t g, int s, int *rest)
 {
     int o = (s + 1200) / 12 - 100, pc = s - 12 * o, i = -1, n = 0, at = 0;
@@ -2413,13 +2414,13 @@ static int ms_pitch(uint16_t g, int d)
     return 12 * o + k;
 }
 
-/* Gamme Chromatic : + écart. Sinon la note de MASTER compte des degrés (en Major, D4 =
- * +1, E4 = +2) et chaque note monte d'autant de degrés dans KEY + SCALE ; une note
- * hors de la gamme garde son écart au degré du dessous. */
+/* Chromatic scale: + interval. Otherwise the MASTER note counts degrees (in Major, D4 =
+ * +1, E4 = +2) and each note goes up by that many degrees in KEY + SCALE; a note
+ * outside the scale keeps its distance to the degree below. */
 static int ms_map(int t, int note)
 {
     int s = ms_semi(t), x, r, r0;
-    note = hz_map(t, note);                         /* HARMONIZER d'abord */
+    note = hz_map(t, note);                         /* HARMONIZER first */
     x = note + s;
     if (!s) return note;
     if (mval[M_SCALE] > 0) {
@@ -2442,7 +2443,7 @@ static int ms_post(void *q, const uint8_t *p, int note)
     return r;
 }
 
-/* Fin d'une note transposée : seulement si plus aucune note ne joue cette hauteur. */
+/* End of a transposed note: only if no other note is playing this pitch any more. */
 static int ms_end(void *q, int t, int note, const uint8_t *p)
 {
     int x = ms_cur[t][note] - 1;
@@ -2451,20 +2452,20 @@ static int ms_end(void *q, int t, int note, const uint8_t *p)
     return ms_post(q, p, x);
 }
 
-/* Notes déjà en cours.
- * On déplace la hauteur par le Pitch Bend de la piste, avec Bend Range à 24 demi-tons.
- * ms_cur garde la note ENVOYÉE : hauteur entendue = note envoyée + ms_bend.
+/* Notes already sounding.
+ * The pitch is moved with the Pitch Bend of the track, with Bend Range at 24 semitones.
+ * ms_cur keeps the note SENT: pitch heard = note sent + ms_bend.
  *
- * Trames relevées dans l'émulateur en tournant ces 2 réglages dans TONE SETTING
- * (piste 2, puis sa 2e voix) :
- *   Pitch Bend : 1E E0|canal bas haut (centre 0x2000)
- *   Bend Range : 21 9F CD 01 | 34 88 voix 00 | 37 0A 00 valeur | 21 88 voix 20
- * Valeur 25 = TONE. Même chemin et même verrou que kb_send. Le réglage enregistré
- * (n° 0x4FC, lu comme les boutons de SHIFT) n'est jamais modifié, et il est renvoyé
- * quand la piste s'est tue. Chargement d'un clip : Roland remet sur la nouvelle voix
- * le Pitch Bend au centre et son Bend Range (relevé), d'où ms_voice. */
+ * Frames observed in the emulator by turning these 2 settings in TONE SETTING
+ * (track 2, then its 2nd voice):
+ *   Pitch Bend: 1E E0|channel low high (centre 0x2000)
+ *   Bend Range: 21 9F CD 01 | 34 88 voice 00 | 37 0A 00 value | 21 88 voice 20
+ * Value 25 = TONE. Same path and same lock as kb_send. The saved setting
+ * (id 0x4FC, read like the SHIFT knobs) is never changed, and it is sent back
+ * once the track is silent. When a clip is loaded, Roland resets on the new voice
+ * the Pitch Bend to the centre and its Bend Range (observed), hence ms_voice. */
 #define MS_RANGE     24
-#define MS_DRIFT     7                              /* demi-tons */
+#define MS_DRIFT     7                              /* semitones */
 #define MS_QUIET     300                            /* x 10 ms */
 #define SK_BRANGE    0x4FC
 
@@ -2507,9 +2508,9 @@ static void ms_bend_to(void *q, int t, int b)
     msg_free(m);
 }
 
-/* Met les notes tenues à la hauteur voulue ; rend 0 si la piste n'en tient aucune.
- * Le Pitch Bend vaut pour toute la piste : si les notes tenues doivent bouger d'écarts
- * différents (accord dans une gamme), elles restent où elles sont. */
+/* Brings the held notes to the wanted pitch; returns 0 if the track holds none.
+ * Pitch Bend applies to the whole track: if the held notes must move by different
+ * intervals (chord in a scale), they stay where they are. */
 static int ms_sync(void *q, int t)
 {
     int held = 0, same = 1, d = 0;
@@ -2525,7 +2526,7 @@ static int ms_sync(void *q, int t)
         if (held++ && e != d) same = 0;
         d = e;
     }
-    if (held && same && d && !te_shared.arp_on[t]) {    /* ARP : notes courtes, la suivante suit */
+    if (held && same && d && !te_shared.arp_on[t]) {    /* ARP: short notes, the next one follows */
         d += ms_bend[t];
         while (d > MS_RANGE) d -= 12;
         while (d < -MS_RANGE) d += 12;
@@ -2534,8 +2535,8 @@ static int ms_sync(void *q, int t)
     return held;
 }
 
-/* Toutes les 10 ms, par la tâche du séquenceur, donc après le tick entier. Piste sans
- * note tenue depuis 3 s : Pitch Bend au centre, puis Bend Range d'origine 100 ms après. */
+/* Every 10 ms, from the sequencer task, so after the whole tick. Track without
+ * a held note for 3 s: Pitch Bend to the centre, then original Bend Range 100 ms later. */
 static void ms_follow(void)
 {
     for (int t = 0; t < TE_NTRK; t++) {
@@ -2547,8 +2548,8 @@ static void ms_follow(void)
     }
 }
 
-/* Dernière étape avant le son, pour toutes les notes des pistes. Sans transposition,
- * le message passe tel quel. */
+/* Last step before the sound, for all the notes of the tracks. Without transposition,
+ * the message goes through as is. */
 static int te_out(void *q, void *msg)
 {
     uint8_t p[4];
@@ -2559,37 +2560,37 @@ static int te_out(void *q, void *msg)
     int on = cin == 9 && (p[1] & 0xF0) == 0x90 && p[3];
     if (!on) return ms_cur[t][note] ? ms_end(q, t, note, p) : snd_post(q, msg);
     if (is_drum(t)) return snd_post(q, msg);
-    if (ms_cur[t][note]) {                          /* rejouée sans avoir été relâchée */
+    if (ms_cur[t][note]) {                          /* played again without having been released */
         const uint8_t off[4] = { (uint8_t)(cable << 4 | 8), (uint8_t)(0x80 | t), 0, 0x40 };
         ms_end(q, t, note, off);
     }
     if (master < 0 && harm < 0 && !ms_bend[t]) return snd_post(q, msg);
-    /* les notes tenues d'abord ; aucune : un Pitch Bend devenu grand est remis à 0. Il
-     * s'additionne à chaque geste pendant une note ; petit, on le laisse, pour ne pas
-     * faire sauter la fin des notes déjà relâchées. */
+    /* held notes first; none: a Pitch Bend that has grown large is reset to 0. It
+     * adds up with every gesture during a note; when small, it is left alone, so as not
+     * to make the tail of already released notes jump. */
     if (!ms_sync(q, t) && (ms_bend[t] > MS_DRIFT || ms_bend[t] < -MS_DRIFT)) ms_bend_to(q, t, 0);
-    int x = ms_map(t, note) - ms_bend[t];           /* le Pitch Bend fait le reste */
+    int x = ms_map(t, note) - ms_bend[t];           /* the Pitch Bend does the rest */
     while (x < 0) x += 12;
     while (x > 127) x -= 12;
     ms_cur[t][note] = (uint8_t)(x + 1);
-    if (ms_cnt[t][x]++) return 1;                   /* déjà jouée par une autre note */
+    if (ms_cnt[t][x]++) return 1;                   /* already played by another note */
     return x == note ? snd_post(q, msg) : ms_post(q, p, x);
 }
 
-/* Avance MASTER ou HARMONIZER d'un tick. +0x22 (lu en 0x0102_AE7C) : son clip joue. */
+/* Advances MASTER or HARMONIZER by one tick. +0x22 (read at 0x0102_AE7C): its clip is playing. */
 static void sp_advance(int sp, uint8_t *obj)
 {
     static uint8_t was[SP_NB];
     uint8_t run = obj[0x22];
-    if (was[sp] && !run) { if (sp == SP_M) ms_seq_off(); else hz_zero(hz_seq); }    /* son clip est arrêté */
+    if (was[sp] && !run) { if (sp == SP_M) ms_seq_off(); else hz_zero(hz_seq); }    /* its clip is stopped */
     was[sp] = run;
     fw_seq_trk(obj);
 }
 
-/* Les 2 pistes spéciales passent avant toutes les autres dans le tick. */
+/* The 2 special tracks go before all the others in the tick. */
 void te_seq_trk(uint8_t *obj)
 {
-    static uint8_t done;                            /* bit sp : déjà avancée dans ce tick */
+    static uint8_t done;                            /* bit sp: already advanced in this tick */
     int t = *(const uint16_t *)(obj + 0x20), me = sp_of(t);
     if (me >= 0 && done >> me & 1) { done &= (uint8_t)~(1u << me); return; }
     for (int i = 0; i < SP_NB; i++) {
@@ -2608,16 +2609,16 @@ void te_step_prm(int t, uint16_t *obj)
     if (t == master && mval[M_SPEED] > 0 && mval[M_SPEED] < 5) obj[3] = (uint16_t)(obj[3] << mval[M_SPEED]);
 }
 
-/* CREATE. Écran 0x6006_595C (dessin), 0x6006_5A24 (molette), 0x6006_5A84 (touches),
- * pointeurs de la vtable de l'écran en 0x6029_97B8, _978C, _9784 ; ligne choisie en
- * 0x602C_DE08, 4 types en dur. On remplace les pointeurs molette et touches, et le
- * « bl 0x6001_71F8(out, "%-16s", texte) » du dessin (0x6006_59B8) : 5e ligne MASTER, 6e HARMONIZER. */
+/* CREATE. Screen 0x6006_595C (drawing), 0x6006_5A24 (wheel), 0x6006_5A84 (buttons),
+ * pointers of the screen vtable at 0x6029_97B8, _978C, _9784; chosen line at
+ * 0x602C_DE08, 4 hard-coded types. The wheel and button pointers are replaced, and the
+ * "bl 0x6001_71F8(out, "%-16s", text)" of the drawing (0x6006_59B8): 5th line MASTER, 6th HARMONIZER. */
 #define CR_IDX       (*(volatile int32_t *)0x602CDE08)
 #define CR_MASTER    4
 #define cr_wheel     ((int (*)(void *, int, int))0x60065A25)
 #define cr_key       ((int (*)(void *, int))0x60065A85)
 #define fw_sprintf   ((int (*)(char *, const char *, const char *))0x600171F9)
-#define fw_redraw    ((void (*)(void))0x6001D885)       /* bl en 0x6006_5A74 */
+#define fw_redraw    ((void (*)(void))0x6001D885)       /* bl at 0x6006_5A74 */
 
 int te_cr_text(char *out, const char *fmt, const char *txt)
 {
@@ -2639,14 +2640,14 @@ int te_cr_key(void *o, int key)
     int i = CR_IDX, t = cur_track(), sp = i - CR_MASTER;
     if (key != KEY_ENTER) return cr_key(o, key);
     if (sp >= 0 && sp_trk[sp] >= 0 && raw_sp(sp_trk[sp]) == sp) { fw_popup(LCD, "Already Used!", "", 2000, 0); return 1; }
-    if (sp >= 0) CR_IDX = 0;                        /* une piste tone, avec notre marque */
+    if (sp >= 0) CR_IDX = 0;                        /* a tone track, with our mark */
     int r = cr_key(o, key);
-    for (int j = 0; j < SP_NB; j++) if (sp_trk[j] == t) sp_trk[j] = -1;     /* elle l'était avant d'être effacée */
+    for (int j = 0; j < SP_NB; j++) if (sp_trk[j] == t) sp_trk[j] = -1;     /* it was one before being deleted */
     if (sp >= 0) {
-        sp_trk[sp] = (int8_t)t;                     /* d'abord : v_range borne les écritures */
+        sp_trk[sp] = (int8_t)t;                     /* first: v_range bounds the writes */
         fw_set_param(GRP, PID(t, K_MAGIC), sp_magic[sp], -1, 0);
         for (int k = 1; k < sp_n[sp]; k++) {
-            /* toutes les pistes sauf les drums ; MASTER : FREE ; HARMONIZER : NEAR, 1 octave */
+            /* all tracks except drums; MASTER: FREE; HARMONIZER: NEAR, 1 octave */
             int v = k >= sp_t1[sp] ? fw_trk_type(k - sp_t1[sp]) != 1 : sp == SP_M ? k == M_STYLE : k == H_OCT;
             fw_set_param(GRP, PID(t, k), v, -1, 0);
             sp_val[sp][k] = (int8_t)v;
@@ -2654,7 +2655,7 @@ int te_cr_key(void *o, int key)
         ms_forget();
     } else {
         fw_set_param(GRP, PID(t, K_MAGIC), 0, -1, 0);
-        for (int j = 0; j < SP_NB && i >= 0; j++) { /* nouvelle piste : les suit, sauf drum */
+        for (int j = 0; j < SP_NB && i >= 0; j++) { /* new track: follows them, unless drum */
             if (sp_trk[j] < 0) continue;
             fw_set_param(GRP, PID(sp_trk[j], sp_t1[j] + t), i == 0, -1, 0);
             sp_val[j][sp_t1[j] + t] = i == 0;
@@ -2664,28 +2665,28 @@ int te_cr_key(void *o, int key)
     return r;
 }
 
-/* Avant le son, pour chaque note de la piste ; rend 1 si le message est à taire. */
+/* Before the sound, for each note of the track; returns 1 if the message must be silenced. */
 static int kb_note(void *q, int t, int note, int cable, int on)
 {
     int p = is_drum(t) ? hp_pad(note) : -1, kb = kb_on && t == kb_trk && p == kb_pad && cable == 1;
     if (p < 0) return 0;
     if (on) {
-        /* Une touche encore tenue : CHORD.PAT ignore un 2e note-on de la même note
-         * (relevé dans l'émulateur), donc on relâche d'abord la première. */
+        /* A key still held: CHORD.PAT ignores a 2nd note-on of the same note
+         * (observed in the emulator), so the first one is released before. */
         if (kb && kb_held > 0) {
             uint32_t m[4];
             const uint8_t k[4] = { 0x18, (uint8_t)(0x80 | t), (uint8_t)note, 64 };
             msg_build(m, k); note_out(q, m, k); msg_free(m);
         }
-        /* clavier : la touche ; séquenceur : le pas ; le reste : le kit. Rien n'est
-         * envoyé pour un pad resté à la hauteur du kit. */
+        /* keyboard: the key; sequencer: the step; the rest: the kit. Nothing is
+         * sent for a pad left at the pitch of the kit. */
         int rel = (kb ? kb_want - kb_base : cable == 8 ? hp_play(t, p) : 0) + ms_drum(t);
         if (kb) kb_send(t, p, kb_base, rel);
         else if (rel || HP_MOVED(t, p)) kb_send(t, p, kb_read_base(t, p), rel);
         if (kb) kb_held++;
         return 0;
     }
-    /* même note pour toutes les touches : seule la dernière relâchée la coupe */
+    /* same note for all keys: only the last one released cuts it */
     if (kb && kb_held > 0) return --kb_held > 0;
     return 0;
 }
@@ -2699,15 +2700,15 @@ int te_dest2(void *q, void *msg)
     int on = (cin == 9 && (p[1] & 0xF0) == 0x90 && p[3] != 0);
     if (t == master && (cin == 8 || cin == 9) && (cable == 8 || cable == 1)) {
         ms_note(p[2] & 0x7F, on, cable == 1);
-        return 1;                                   /* la piste MASTER ne fait aucun son */
+        return 1;                                   /* the MASTER track makes no sound */
     }
     if (t == harm && (cin == 8 || cin == 9) && (cable == 8 || cable == 1)) {
-        if (cable == 1) hz_note(p[2] & 0x7F, on);   /* séquence : lue au début du pas */
-        return 1;                                   /* HARMONIZER non plus */
+        if (cable == 1) hz_note(p[2] & 0x7F, on);   /* sequence: read at the start of the step */
+        return 1;                                   /* neither does HARMONIZER */
     }
     if (t < TE_NTRK && (cin == 8 || cin == 9) && kb_note(q, t, p[2], cable, on)) return 1;
     if ((cable != 8 && cable != 1) || (cin != 8 && cin != 9) || t >= TE_NTRK)
         return deliver(q, msg);
-    if (on && sc_source(t, p[2])) sc_fire(q);       /* avant la note elle-même */
+    if (on && sc_source(t, p[2])) sc_fire(q);       /* before the note itself */
     return note_out(q, msg, p);
 }

@@ -78,8 +78,6 @@ The [installation guide](INSTALLATION.md#how-to-use-each-feature) explains how t
 | [`emu/`](emu) | a virtual MC-101, without sound, to try the mods |
 | [`docs/`](docs) | [address map](docs/SEQUENCER_MAP.md) of the sequencer and the interface |
 
-Comments in the source code are in French.
-
 This repository contains no Roland firmware, no ROM and no key. The emulator and the tests need
 files from your own machine: do not publish them.
 

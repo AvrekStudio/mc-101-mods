@@ -1,21 +1,21 @@
-"""Contrôleur DMA du SoC (0x4000_1000 et 0x4003_0000), même organisation que
-le DMAC des puces Fujitsu MB86R : voie n en base + 0x10 × (n + 1).
+"""SoC DMA controller (0x4000_1000 and 0x4003_0000), same layout as the
+DMAC of the Fujitsu MB86R chips: channel n at base + 0x10 × (n + 1).
 
-  +0 A : bit 31 marche, 30 pause, 29 lancement par programme, 28..24 source de
-         la demande, 23..20 type de rafale, 19..16 bloc - 1, 15..0 nombre - 1
-  +4 B : 29..28 mode, 27..26 largeur (0 octet, 1 demi-mot, 2 mot), 25 source
-         fixe, 24 destination fixe, 20 / 19 interruption erreur / fin,
-         18..16 état (5 = fini normalement)
-  +8 source, +0xC destination (avancent pendant le transfert)
-Vérifié dans l'officiel : copie de démarrage 0x6000_01BA (rafales de 16 mots,
-état 0x5_0000) et lecture de la flash 0x0102_484A (rafales de 4 et 8 mots,
-bits 19 / 20 retirés quand l'état est lu en boucle).
+  +0 A: bit 31 run, 30 pause, 29 software start, 28..24 request
+         source, 23..20 burst type, 19..16 block - 1, 15..0 count - 1
+  +4 B: 29..28 mode, 27..26 width (0 byte, 1 halfword, 2 word), 25 fixed
+         source, 24 fixed destination, 20 / 19 error / end interrupt,
+         18..16 state (5 = finished normally)
+  +8 source, +0xC destination (they advance during the transfer)
+Verified in the official firmware: startup copy 0x6000_01BA (16-word bursts,
+state 0x5_0000) and flash read 0x0102_484A (4- and 8-word bursts,
+bits 19 / 20 cleared when the state is polled).
 """
 BEATS = {0xA: 4, 0xB: 4, 0xC: 8, 0xD: 8, 0xE: 16, 0xF: 16}
 
 
 class Dmac:
-    DELAY = 2000                      # cycles, périphérique non modélisé
+    DELAY = 2000                      # cycles, peripheral not modelled
 
     def __init__(s, vm, base, irq0=None):
         s.vm, s.base, s.irq0 = vm, base, irq0
@@ -30,7 +30,7 @@ class Dmac:
         if a & 1 << 29: s.go(ch); return
         s.armed.add(ch); s.poll(ch)
     def poll(s, ch=None):
-        """Sert les voies en attente dont le périphérique est prêt."""
+        """Serves the waiting channels whose peripheral is ready."""
         for c in ([ch] if ch is not None else sorted(s.armed)):
             if c not in s.armed: continue
             b = s.base + 0x10 * (c + 1); r = s.vm.regs

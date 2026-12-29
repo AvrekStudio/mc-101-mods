@@ -21,6 +21,6 @@ CHORD.PAT: chord.elf build.py
 clean:
 	rm -f *.o *.elf CHORD.PAT
 
-# Tests émulateur (copie privée de l'application requise)
+# Emulator tests (private copy of the application required)
 test: CHORD.PAT
 	python3 emu_test.py $(REF) CHORD.PAT "$(TE)" "$(ARP)" "$(MC107)"

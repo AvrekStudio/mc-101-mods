@@ -2,7 +2,7 @@ CC = arm-none-eabi-gcc
 CFLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-builtin \
          -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -std=gnu11
 REF ?=
-# mc107-0.pat (carte SD MC-107) et ACCORD.PAT, pour les tests de cohabitation
+# mc107-0.pat (MC-107 SD card) and ACCORD.PAT, for the coexistence tests
 MC107 ?=
 ACCORD ?= ../accord/ACCORD.PAT
 TE ?= ../toneedit/TONEEDIT.PAT
@@ -25,6 +25,6 @@ ARP.PAT: arp.elf build.py
 clean:
 	rm -f *.o *.elf ARP.PAT
 
-# Tests émulateur (copie privée de l'application requise)
+# Emulator tests (private copy of the application required)
 test: ARP.PAT
 	python3 emu_test.py $(REF) ARP.PAT "" "$(MC107)" "$(TE)" "$(CHORD)"

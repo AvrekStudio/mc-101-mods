@@ -1,40 +1,40 @@
 #!/usr/bin/env python3
-"""Construit ARP.PAT (MC1P v2) depuis arp.elf.
+"""Builds ARP.PAT (MC1P v2) from arp.elf.
 
-Usage : python3 build.py arp.elf ARP.PAT [--ref app1_main.bin]
---ref (copie privée, jamais dans git) recalcule et vérifie les CRC attendus
-inscrits ci-dessous ; sans --ref on utilise ces CRC. Aucun octet Roland dans
-le .pat : les crochets sont des Write vérifiés par CRC du contenu d'origine.
+Usage: python3 build.py arp.elf ARP.PAT [--ref app1_main.bin]
+--ref (private copy, never in git) recomputes and checks the expected CRCs
+listed below; without --ref those CRCs are used. No Roland bytes in
+the .pat: hooks are Writes checked by the CRC of the original contents.
 """
 import argparse, struct, zlib, subprocess
 
-ITCM_IMG = 0x6031279C          # ITCM X est chargée depuis 0x6031_279C + (X - 0x0100_0000)
+ITCM_IMG = 0x6031279C          # ITCM X is loaded from 0x6031_279C + (X - 0x0100_0000)
 def img(x): return ITCM_IMG + (x - 0x01000000) if x < 0x60000000 else x
 
-# (adresse d'exécution, symbole cible, type, origine commentée). Aucune de ces
-# adresses n'est touchée par ACCORD.PAT ni par mc107-0.pat (vérifié par
-# emu_test.py, qui applique les trois patchs dans les deux ordres).
+# (run address, target symbol, type, commented origin). None of these
+# addresses is touched by ACCORD.PAT or by mc107-0.pat (checked by
+# emu_test.py, which applies the three patches in both orders).
 HOOKS = [
-    (0x0102B2F0, 'v_tick',       'bl', 'piste : un tick du lecteur (bl 0x0102_BCEC)'),
-    (0x01026F60, 'v_clk',        'bl', 'tâche du séquenceur : horloge interne, 1 par 96e de noire (bl 0x0102_61B0)'),
+    (0x0102B2F0, 'v_tick',       'bl', 'track: one player tick (bl 0x0102_BCEC)'),
+    (0x01026F60, 'v_clk',        'bl', 'sequencer task: internal clock, 1 per 96th of a quarter note (bl 0x0102_61B0)'),
 ]
-# plus de crochet sur dest 2 (0x0101_2E5C) : il est au socle TONEEDIT.PAT
-#, qui appelle arp_dest2 par l'en-tête 0x60FE_0000 (te_shared.h).
-# plus de crochet d'interface (0x6009_7A9A et 0x6004_E7EE) ; les réglages
-# par piste viennent du socle TONEEDIT.PAT (miroir 0x60FF_0000).
-CRC = {}   # rempli par --ref puis figé dans hooks_crc.txt
+# no hook on dest 2 (0x0101_2E5C): it belongs to the TONEEDIT.PAT base,
+# which calls arp_dest2 through the header 0x60FE_0000 (te_shared.h).
+# no interface hook (0x6009_7A9A and 0x6004_E7EE): per-track
+# settings come from the TONEEDIT.PAT base (mirror 0x60FF_0000).
+CRC = {}   # filled by --ref then frozen in hooks_crc.txt
 
 def bl(frm, to):
     off = (to & ~1) - ((frm & ~1) + 4)
-    assert -0x1000000 <= off <= 0xFFFFFE, f'bl hors portée {frm:#x}->{to:#x}'
+    assert -0x1000000 <= off <= 0xFFFFFE, f'bl out of range {frm:#x}->{to:#x}'
     s = (off >> 24) & 1; i1 = (off >> 23) & 1; i2 = (off >> 22) & 1
     j1 = (~i1 ^ s) & 1; j2 = (~i2 ^ s) & 1
     return struct.pack('<HH', 0xF000 | (s << 10) | ((off >> 12) & 0x3FF),
                        0xD000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF))
 
 def bw(frm, to):
-    """b.w (T4) : même encodage que bl (T1), sauf le bit 14 du 2e demi-mot
-    (0b10J1J2 au lieu de 0b11J1J2), donc 0x9000 au lieu de 0xD000."""
+    """b.w (T4): same encoding as bl (T1), except bit 14 of the 2nd halfword
+    (0b10J1J2 instead of 0b11J1J2), hence 0x9000 instead of 0xD000."""
     hw1, hw2 = struct.unpack('<HH', bl(frm, to))
     return struct.pack('<HH', hw1, (hw2 & ~0x4000) & 0xFFFF)
 
@@ -68,7 +68,7 @@ def main():
     S = syms(a.elf); recs = []
     for name, addr, size, data in sections(a.elf):
         ok = 0x60FE0000 <= addr and addr + size <= 0x60FF0000 or 0x01043200 <= addr and addr + size <= 0x01043300
-        assert ok, f'{name} hors zone libre ({addr:#x})'
+        assert ok, f'{name} outside the free area ({addr:#x})'
         if data is None:
             recs.append(struct.pack('<IHHI', addr, size, 2, 0))
         else:
@@ -79,7 +79,7 @@ def main():
         ia = img(x)
         if ref is not None:
             crc = zlib.crc32(ref[ia - 0x60000000: ia - 0x60000000 + 4]) & 0xFFFFFFFF
-            assert stored.get(ia, crc) == crc, f'CRC différent en {ia:#x}'
+            assert stored.get(ia, crc) == crc, f'different CRC at {ia:#x}'
         else:
             crc = stored[ia]
         lines.append(f'{ia:08x} {crc:08x}')
@@ -90,7 +90,7 @@ def main():
     pat = b'MC1P' + struct.pack('<HHII', 2, len(recs), 0, zlib.crc32(body) & 0xFFFFFFFF) + body
     assert len(pat) <= 64 * 1024
     open(a.out, 'wb').write(pat)
-    print(f'{a.out} : {len(pat)} o, {len(recs)} enregistrements')
+    print(f'{a.out} : {len(pat)} bytes, {len(recs)} records')
 
 if __name__ == '__main__':
     main()

@@ -1,9 +1,9 @@
-/* TONEEDIT.PAT (socle) : SDRAM libre 0x60FF_0000..0x60FF_7FFF, au-dessus
- * d'ARP.PAT (0x60FE_xxxx), de CHORD.PAT (0x60FD_xxxx, zone de l'ancien
- * ACCORD.PAT) et de MC-107 (0x60F8_0000..0x60FC_5F50). La section .shared est
- * placée en tête, à l'adresse fixe 0x60FF_0000 : ARP.PAT et CHORD.PAT y lisent
- * les réglages par piste (voir te_shared.h). Un veneer en ITCM 0x0104_3300
- * pour le crochet de dest 2 (0x0101_2E5C). */
+/* TONEEDIT.PAT (base): free SDRAM 0x60FF_0000..0x60FF_7FFF, above
+ * ARP.PAT (0x60FE_xxxx), CHORD.PAT (0x60FD_xxxx, area of the earlier
+ * ACCORD.PAT) and MC-107 (0x60F8_0000..0x60FC_5F50). The .shared section is
+ * placed first, at the fixed address 0x60FF_0000: ARP.PAT and CHORD.PAT read
+ * the per-track settings there (see te_shared.h). One veneer in ITCM 0x0104_3300
+ * for the dest 2 hook (0x0101_2E5C). */
 MEMORY {
   RAM (rwx) : ORIGIN = 0x60FF0000, LENGTH = 0x7000
   ITCM (rwx) : ORIGIN = 0x01043300, LENGTH = 0x100

@@ -1,25 +1,25 @@
-"""Flash série (Macronix 256 Mbit) et son contrôleur « HS-SPI » (0x4000_4000).
+"""Serial flash (Macronix 256 Mbit) and its "HS-SPI" controller (0x4000_4000).
 
-Contrôleur, d'après le pilote 0x6001_FBA0 / 0x6001_FE18 / ITCM 0x0102_42FC et
-0x0102_43F0 (écritures par alias de bits, ex. +0x4C8/4 = bit n) :
-  +0x14 bit 1 : octets partis, bit 6 : fin de trame     (0x6001_FE8C, 0x6001_FEAC)
-  +0x20 bit 6 : fin de trame                            (0x6001_FC26)
-  +0x38 octet 0 : départ, octet 1 : arrêt, octet 2 : boîtier choisi,
-        octet 3 : sens (0 = les deux, 4 / 6 = lecture, 8 / 10 = écriture)
-  +0x3C : octets de la trame - 1                        (0x6001_FBEC)
-  +0x4C bit 10 : le contrôleur envoie lui-même la suite (0x6001_FAB6)
-  +0x34 bit 1 : 1 = trame de longueur fixe, 0 = arrêt par le programme
-  +0x40 bits 8..15 : octets reçus en attente            (0x0102_439E)
-  +0x4C bits 11 et 12 : vider les files, +0x50 : envoi, +0x90 : réception
+Controller, from the driver 0x6001_FBA0 / 0x6001_FE18 / ITCM 0x0102_42FC and
+0x0102_43F0 (writes through bit aliases, e.g. +0x4C8/4 = bit n):
+  +0x14 bit 1: bytes sent, bit 6: end of frame          (0x6001_FE8C, 0x6001_FEAC)
+  +0x20 bit 6: end of frame                             (0x6001_FC26)
+  +0x38 byte 0: start, byte 1: stop, byte 2: chip selected,
+        byte 3: direction (0 = both, 4 / 6 = read, 8 / 10 = write)
+  +0x3C: bytes in the frame - 1                         (0x6001_FBEC)
+  +0x4C bit 10: the controller sends the rest by itself (0x6001_FAB6)
+  +0x34 bit 1: 1 = fixed-length frame, 0 = stopped by software
+  +0x40 bits 8..15: received bytes waiting              (0x0102_439E)
+  +0x4C bits 11 and 12: flush the queues, +0x50: transmit, +0x90: receive
 """
 import collections, struct
 
 SIZE = 32 << 20
-# Table SFDP publique du MX25L25635F (fiche technique Macronix).
+# Public SFDP table of the MX25L25635F (Macronix datasheet).
 SFDP = bytes.fromhex('5346445000010 1FF 0000010930 0000FF C200010460 0000FF'.replace(' ', '')).ljust(0x30, b'\xff') + \
     bytes.fromhex('E520F3FFFFFFFF0F44EB086B083B04BBFEFFFFFFFFFF00FFFFFF44EB0C200F5210D800FF')
 ADDR4 = {0x13, 0x0C, 0x3C, 0xBC, 0x6C, 0xEC, 0x12, 0x3E, 0x21, 0x5C, 0xDC}
-READ = {0x03: 0, 0x0B: 1, 0x5A: 1, 0x13: 0, 0x0C: 1}      # octets muets en mode simple
+READ = {0x03: 0, 0x0B: 1, 0x5A: 1, 0x13: 0, 0x0C: 1}      # dummy bytes in single mode
 
 
 class Flash:
@@ -28,7 +28,7 @@ class Flash:
         s.id = ident; s.four = False; s.bank = 0; s.wel = False; s.log = collections.Counter(); s.dirty = set()
         s.tx = bytearray(); s.sr = 0x40                       # QE = 1
     def load(s, a, d):
-        d = d.rstrip(b'\0\xff')           # le bourrage de fin recouvrirait les réglages (0x01FF_0000)
+        d = d.rstrip(b'\0\xff')           # the end padding would overwrite the settings (0x01FF_0000)
         s.data[a:a + len(d)] = d
     def begin(s): s.tx = bytearray()
     def _addr(s):
@@ -36,8 +36,8 @@ class Flash:
         if s.tx[0] == 0x5A: n = 3
         return int.from_bytes(s.tx[1:1 + n], 'big') | (s.bank << 24 if n == 3 and s.tx[0] != 0x5A else 0), 1 + n
     def out(s, i, quad=False):
-        """Octet reçu : i = rang dans la trame (sens double) ou, en lecture
-        seule (quad = True), rang depuis la fin de l'en-tête."""
+        """Byte received: i = position in the frame (both directions) or, when only
+        reading (quad = True), position after the end of the header."""
         if not s.tx: return 0xFF
         op = s.tx[0]; k = i if quad else i - 1
         if k < 0: return 0xFF
@@ -56,7 +56,7 @@ class Flash:
         op = s.tx[0]
         if op == 0x06: s.wel = True
         elif op == 0x04: s.wel = False
-        elif op == 0xC5 and s.wel: s.bank = s.tx[1]; s.wel = False   # octet haut de l'adresse
+        elif op == 0xC5 and s.wel: s.bank = s.tx[1]; s.wel = False   # high byte of the address
         elif op == 0xB7: s.four = True
         elif op in (0xE9, 0x99): s.four = False
         elif op in (0x02, 0x38, 0x12, 0x3E) and s.wel:
@@ -81,7 +81,7 @@ class HsSpi:
         vm.rd[base + 0x40] = s.level
         vm.rd[base + 0x90] = s.read
         vm.wr[base + 0x38] = s.ctl; vm.wr[base + 0x4C] = s.fifo; vm.wr[base + 0x50] = s.tx
-        vm.wr[base + 0x34] = lambda v: [d.poll() for d in (vm.dma, vm.dma2)]   # bit 8 : demande de DMA
+        vm.wr[base + 0x34] = lambda v: [d.poll() for d in (vm.dma, vm.dma2)]   # bit 8: DMA request
         vm.dma_dev[base + 0x90] = s
         for o in (0x3C, 0x28, 0x1C, 0x24, 0x18): vm.wr[base + o] = lambda v: None
     def _r(s, o): return s.vm.regs.get(s.b + o, 0)
@@ -118,10 +118,10 @@ class HsSpi:
     def dma_ready(s): return s._r(0x34) & 0x100 and s.active
     def dma_read(s, n): return bytes(s.byte() for _ in range(n))
     def read(s):
-        """Lecture du processeur : 1, 2 ou 4 octets selon +0x4C bits 8..9."""
+        """Processor read: 1, 2 or 4 bytes depending on +0x4C bits 8..9."""
         return int.from_bytes(bytes(s.byte() for _ in range((1, 2, 4, 4)[s._r(0x4C) >> 8 & 3])), 'little')
     def byte(s):
-        if not s.rx and s._auto() and s.pos < s.n: s.step()   # octets muets envoyés par le contrôleur
+        if not s.rx and s._auto() and s.pos < s.n: s.step()   # dummy bytes sent by the controller
         if s.rx: return s.rx.popleft()
         if s._mode() in (4, 5, 6):
             v = s.f.out(s.rpos, True); s.rpos += 1; return v

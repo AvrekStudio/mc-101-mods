@@ -1,80 +1,80 @@
 /*
- * arpège non destructif par piste (MC-101 v1.82 + MC-107).
- * Adresses de l'officiel tirées du
- * désassemblage de la copie privée (CRC Roland 513FC2D9), voir
- * docs/SEQUENCER_MAP.md. Les crochets sont posés par build.py (Write
- * vérifiés par CRC) ; ce fichier ne contient aucun octet Roland.
+ * Non-destructive per-track arpeggio (MC-101 v1.82 + MC-107).
+ * Addresses in the official firmware come from the disassembly of the
+ * private copy (Roland CRC 513FC2D9), see
+ * docs/SEQUENCER_MAP.md. The hooks are placed by build.py (Writes
+ * checked by CRC); this file contains no Roland bytes.
  *
- * Principe :
- *  - entrée du moteur de son (aiguillage dest 2, 0x0101_2E5C) : sur une piste
- *    ARP ON, les note-on/off du séquenceur (câble 8) ne vont plus au son, ils
- *    remplissent la liste des notes « tenues » de la piste. CHORD.PAT a
- *    déjà déplié l'accord à ce stade, donc ses notes y entrent aussi ;
- *  - les notes jouées en direct (pads, clavier, câble 1) entrent aussi
- *    dans la liste : l'arpège marche TOUT LE TEMPS, séquenceur arrêté
- *    compris. Elles vont toujours telles quelles à l'enregistreur (dest 4) :
- *    on enregistre les notes tenues, pas l'arpège (non destructif) ;
- *  - horloge du lecteur (0x0102_B2F0, un appel par tick et par piste, 96
- *    ticks par noire) pendant la lecture ; sinon horloge interne de la
- *    machine (0x0102_6F60, un appel par 96e de noire, toujours active : c'est
- *    elle qui fait avancer l'arpégiateur Roland) ;
- *  - HOLD : les notes relâchées restent dans l'arpège ; la note suivante,
- *    jouée quand tout est relâché, remplace l'ensemble ;
- *  - réglages par piste : ARP ON/OFF, MOTIF, VARIATION, OCTAVE,
- *    HOLD, GATE sont réglés dans TONE EDIT > ARP et tenus à jour par le socle
- *    TONEEDIT.PAT dans le miroir partagé 0x60FF_0000 (te_shared.h). Sans le
- *    socle (miroir invalide), toutes les pistes restent ARP OFF.
+ * Principle:
+ *  - sound engine entry (dispatch dest 2, 0x0101_2E5C): on an ARP ON
+ *    track, note-on/off messages from the sequencer (cable 8) no longer go to
+ *    the sound, they fill the track's list of "held" notes. CHORD.PAT has
+ *    already expanded the chord at this point, so its notes go in too;
+ *  - notes played live (pads, keyboard, cable 1) also go into the list:
+ *    the arpeggio ALWAYS runs, even with the sequencer stopped.
+ *    They still go unchanged to the recorder (dest 4):
+ *    held notes are recorded, not the arpeggio (non-destructive);
+ *  - player clock (0x0102_B2F0, one call per tick and per track, 96
+ *    ticks per quarter note) during playback; otherwise the machine's internal
+ *    clock (0x0102_6F60, one call per 96th of a quarter note, always active:
+ *    it is the one that drives the Roland arpeggiator);
+ *  - HOLD: released notes stay in the arpeggio; the next note,
+ *    played once everything is released, replaces the whole set;
+ *  - per-track settings: ARP ON/OFF, MOTIF, VARIATION, OCTAVE,
+ *    HOLD, GATE are set in TONE EDIT > ARP and kept up to date by the
+ *    TONEEDIT.PAT base in the shared mirror 0x60FF_0000 (te_shared.h). Without
+ *    the base (invalid mirror), every track stays ARP OFF.
  */
 #include <stdint.h>
 #include "../toneedit/te_shared.h"
 
 #define NTRK   8
-#define NHELD  24          /* notes tenues par piste */
-#define NSND   24          /* notes de l'arpège qui sonnent en même temps (CHORD) */
+#define NHELD  24          /* held notes per track */
+#define NSND   24          /* arpeggio notes sounding at the same time (CHORD) */
 
-/* ---- fonctions de l'officiel (adresses Thumb, |1) ---------------------- */
-/* Bus de messages (SEQUENCER_MAP.md) : construire / libérer un message
- * depuis un paquet USB-MIDI de 4 o. ITCM 0x0101_26BC / 0x0101_297A. */
+/* ---- official functions (Thumb addresses, |1) -------------------------- */
+/* Message bus (SEQUENCER_MAP.md): build / free a message
+ * from a 4-byte USB-MIDI packet. ITCM 0x0101_26BC / 0x0101_297A. */
 typedef void (*msg_build_t)(void *msg, const uint8_t *pkt);
 typedef void (*msg_free_t)(void *msg);
 #define msg_build ((msg_build_t)0x010126BD)
 #define msg_free  ((msg_free_t) 0x0101297B)
-/* File du moteur de son : 0x0100_FFE6(file, msg). L'aiguillage 0x0101_2E18
- * y saute pour dest 2 (« b.w 0x0100_FFE6 » en 0x0101_2E5C, file = littéral
- * 0x0101_2F40) ; même appel pour dest 0 en 0x0101_2E38. */
+/* Sound engine queue: 0x0100_FFE6(queue, msg). The dispatch 0x0101_2E18
+ * jumps to it for dest 2 ("b.w 0x0100_FFE6" at 0x0101_2E5C, queue = literal
+ * 0x0101_2F40); same call for dest 0 at 0x0101_2E38. */
 typedef int (*q_post_t)(void *q, void *msg);
-/* par le socle s'il le propose, qui transpose ce que joue
- * l'arpège selon la piste MASTER. */
+/* through the base if it offers it, which transposes what the arpeggio
+ * plays according to the MASTER track. */
 static int snd_post(void *q, void *msg)
 {
     te_shared_t *s = TE_SHARED;
     if (s->magic == TE_MAGIC && s->out) return s->out(q, msg);
     return ((q_post_t)0x0100FFE7)(q, msg);
 }
-/* Type de piste : 0x0102_CAFC(piste) -> int8, 0 = tone, 1 = drum, -1 = vide (lu en 0x6199_1810 +
- * 256 × piste + 0x204) ; c'est le test du choix tone / drum de l'horloge des
- * pistes 0x0102_F3C8..F3CE. Pas d'arpège sur les pistes drum. */
+/* Track type: 0x0102_CAFC(track) -> int8, 0 = tone, 1 = drum, -1 = empty (read at 0x6199_1810 +
+ * 256 × track + 0x204); this is the test used to choose tone / drum in the track
+ * clock 0x0102_F3C8..F3CE. No arpeggio on drum tracks. */
 typedef int (*trk_type_t)(int);
 #define trk_type ((trk_type_t)0x0102CAFD)
-/* Extraire le paquet de 4 o d'un message : 0x0101_26D4(msg, out), utilisé
- * par l'aiguillage lui-même (dest 5, 0x0101_2E8C / 0x0101_2EBE). Le message
- * est de type USB-MIDI si (msg[7] >> 1) == 3 (test 0x0101_2E7C..2E80). */
+/* Extract the 4-byte packet of a message: 0x0101_26D4(msg, out), used
+ * by the dispatch itself (dest 5, 0x0101_2E8C / 0x0101_2EBE). The message
+ * is of USB-MIDI type if (msg[7] >> 1) == 3 (test 0x0101_2E7C..2E80). */
 typedef void (*msg_get_t)(void *msg, uint8_t *out);
 #define msg_get ((msg_get_t)0x010126D5)
 
-/* Motifs (ordre de la liste MOTIF de l'officiel, borne 0x6009_5F22) et pas
- * de VARIATION en ticks : voir te_shared.h et docs/SEQUENCER_MAP.md
- * (style 0, table 0x6022_7ED0 : 480, 240, 160, 120, 80, 60 en 480e de noire,
- * puis les mêmes « x2 », deux notes à la fois). */
+/* Motifs (order of the official MOTIF list, limit 0x6009_5F22) and VARIATION
+ * steps in ticks: see te_shared.h and docs/SEQUENCER_MAP.md
+ * (style 0, table 0x6022_7ED0: 480, 240, 160, 120, 80, 60 in 480ths of a quarter
+ * note, then the same "x2", two notes at once). */
 
 enum { M_UP, M_DOWN, M_UPDOWN, M_RANDOM, M_ORDER, M_GLISS, M_CHORD,
        M_AUTO1, M_AUTO2, M_PHRASE };
 
-/* pas de l'arpège en ticks du séquenceur (96 par noire, table des échelles
- * 0x2000_0006 : 1/16 = 24 ticks par pas, calcul 0x0102_D9EE..DA02) */
+/* arpeggio step in sequencer ticks (96 per quarter note, scale table
+ * 0x2000_0006: 1/16 = 24 ticks per step, computed at 0x0102_D9EE..DA02) */
 static const uint8_t rate_ticks[6] = { 96, 48, 64, 24, 32, 12 };
 
-/* ---- réglages par piste (miroir du socle) ------------------------------ */
+/* ---- per-track settings (mirror of the base) --------------------------- */
 typedef struct { int8_t on, motif, var, oct, hold, gate; } setting_t;
 
 static setting_t get_set(int t)
@@ -90,34 +90,34 @@ static setting_t get_set(int t)
     return r;
 }
 
-/* ---- état du moteur, par piste ------------------------------------------- */
+/* ---- engine state, per track --------------------------------------------- */
 typedef struct {
-    uint8_t n;                    /* notes tenues */
-    uint8_t note[NHELD], vel[NHELD], cnt[NHELD];   /* ordre d'arrivée */
-    uint8_t up[NHELD];            /* relâchée, gardée par HOLD */
-    uint8_t snd_n;                /* notes de l'arpège qui sonnent */
+    uint8_t n;                    /* held notes */
+    uint8_t note[NHELD], vel[NHELD], cnt[NHELD];   /* order of arrival */
+    uint8_t up[NHELD];            /* released, kept by HOLD */
+    uint8_t snd_n;                /* arpeggio notes sounding */
     uint8_t snd[NSND];
-    int32_t off_tick;             /* tick de leur note-off */
-    int32_t phase0;               /* tick du départ du motif */
-    int32_t pos;                  /* position dans le motif */
-    uint8_t running;              /* motif en cours */
-    uint8_t src;                  /* horloge qui mène : 1 lecteur, 2 interne */
+    int32_t off_tick;             /* tick of their note-off */
+    int32_t phase0;               /* tick of the motif start */
+    int32_t pos;                  /* position in the motif */
+    uint8_t running;              /* current motif */
+    uint8_t src;                  /* driving clock: 1 player, 2 internal */
     int32_t last_tick;
-    int32_t seq_clk;              /* dernier tick du lecteur (en horloge interne) */
+    int32_t seq_clk;              /* last player tick (in internal clock) */
 } eng_t;
 
 volatile eng_t eng[NTRK];
-static void *snd_q;               /* file du moteur de son (vue à la 1re note) */
+static void *snd_q;               /* sound engine queue (seen at the 1st note) */
 static uint32_t rnd = 0x1234567u;
 
 static void send(int ch, int on, int note, int vel)
 {
     uint32_t msg[4];
     uint8_t pkt[4];
-    pkt[0] = on ? 0x89 : 0x88;                 /* câble 8 = séquenceur */
+    pkt[0] = on ? 0x89 : 0x88;                 /* cable 8 = sequencer */
     pkt[1] = (uint8_t)((on ? 0x90 : 0x80) | ch);
     pkt[2] = (uint8_t)note;
-    pkt[3] = (uint8_t)(on ? vel : 0x40);       /* vél. de note-off du lecteur */
+    pkt[3] = (uint8_t)(on ? vel : 0x40);       /* note-off velocity of the player */
     if (!snd_q) return;
     msg_build(msg, pkt);
     snd_post(snd_q, msg);
@@ -141,11 +141,11 @@ static void remove_held(volatile eng_t *e, int i)
     e->n--;
 }
 
-/* ---- 1. entrée du moteur de son ------------------------------------------
- * Appelée par le socle TONEEDIT.PAT (son crochet « b.w 0x0100_FFE6 », dest
- * 2, en 0x0101_2E5C), après le dépliage CHORD, par l'en-tête ci-dessous. Renvoie ce que
- * renvoie la vraie fonction (ou 1 pour un message absorbé). Câble 8 = notes
- * du séquenceur, câble 1 = jeu en direct (pads, clavier). */
+/* ---- 1. sound engine entry ------------------------------------------------
+ * Called by the TONEEDIT.PAT base (its hook "b.w 0x0100_FFE6", dest
+ * 2, at 0x0101_2E5C), after CHORD expansion, through the header below. Returns
+ * what the real function returns (or 1 for an absorbed message). Cable 8 = notes
+ * from the sequencer, cable 1 = live playing (pads, keyboard). */
 static int all_up(volatile eng_t *e)
 {
     for (int i = 0; i < e->n; i++) if (!e->up[i]) return 0;
@@ -159,10 +159,10 @@ int arp_dest2(void *q, void *msg)
     msg_get(msg, p);
     int cin = p[0] & 0x0F, cable = p[0] >> 4, t = p[1] & 0x0F;
     if (cable == 8 && cin == 0x0B && p[2] == 120) {
-        /* « All Sound Off » (CC 120), envoyé pour chaque piste par
-         * SHIFT+PROJECT+PLAY (TONEEDIT). On oublie les notes tenues, HOLD
-         * compris. message absorbé, TONEEDIT envoie lui-même le CC
-         * au moteur de son, une seule fois. */
+        /* "All Sound Off" (CC 120), sent for each track by
+         * SHIFT+PROJECT+PLAY (TONEEDIT). Held notes are forgotten, HOLD
+         * included. The message is absorbed: TONEEDIT itself sends the CC
+         * to the sound engine, only once. */
         volatile eng_t *a = &eng[t & 7];
         snd_q = q;
         a->n = 0; a->running = 0;
@@ -180,13 +180,13 @@ int arp_dest2(void *q, void *msg)
     if (is_on) {
         setting_t st = get_set(t);
         if (!st.on || trk_type(t) != 0) {
-            /* ARP OFF (ou piste drum) : note normale. Si elle était encore
-             * tenue par l'arpège (ARP coupé pendant qu'elle était tenue),
-             * elle ne l'est plus : sa note-off devra passer. */
+            /* ARP OFF (or drum track): normal note. If it was still
+             * held by the arpeggio (ARP turned off while it was held),
+             * it no longer is: its note-off must go through. */
             if (i < e->n) remove_held(e, i);
             return snd_post(q, msg);
         }
-        if (st.hold && e->n && all_up(e)) {     /* HOLD : nouvel ensemble */
+        if (st.hold && e->n && all_up(e)) {     /* HOLD: new set */
             e->n = 0; i = 0;
         }
         if (i < e->n) {
@@ -198,7 +198,7 @@ int arp_dest2(void *q, void *msg)
         e->cnt[e->n] = 1; e->up[e->n] = 0; e->n++;
         return 1;
     }
-    /* note-off : absorbé seulement si la note est tenue par l'arpège */
+    /* note-off: absorbed only if the note is held by the arpeggio */
     if (i >= e->n) return snd_post(q, msg);
     if (e->up[i]) return 1;
     if (--e->cnt[i]) return 1;
@@ -208,13 +208,13 @@ int arp_dest2(void *q, void *msg)
     return 1;
 }
 
-/* En-tête à l'adresse fixe 0x60FE_0000 (te_shared.h, section .hdr). */
+/* Header at the fixed address 0x60FE_0000 (te_shared.h, section .hdr). */
 __attribute__((section(".hdr"), used))
 const te_arp_hdr_t arp_hdr = { TE_ARP_MAGIC, arp_dest2 };
 
 /* ---- 2. motif ------------------------------------------------------------- */
-/* Liste des notes jouables : tenues (ordre d'arrivée ou triées), étendues
- * sur les octaves OCT. Renvoie le nombre de notes. */
+/* List of playable notes: held ones (in order of arrival or sorted), extended
+ * over the OCT octaves. Returns the number of notes. */
 static int build(int t, int sorted, uint8_t *nt, uint8_t *vl)
 {
     volatile eng_t *e = &eng[t];
@@ -237,17 +237,17 @@ static int build(int t, int sorted, uint8_t *nt, uint8_t *vl)
     return m;
 }
 
-/* Joue le pas suivant du motif (k notes à la fois : 1, ou 2 pour « x2 »). */
+/* Plays the next step of the motif (k notes at once: 1, or 2 for "x2"). */
 static void step(int t, int32_t tick)
 {
     volatile eng_t *e = &eng[t];
     setting_t st = get_set(t), *s = &st;
     uint8_t nt[128], vl[128];
     int motif = s->motif, n;
-    if (motif >= M_AUTO1) motif = M_UP;             /* AUTO1/2, PHRASE : UP */
+    if (motif >= M_AUTO1) motif = M_UP;             /* AUTO1/2, PHRASE: UP */
     release(t);
     if (motif == M_GLISS) {
-        /* chaque demi-ton entre la plus grave et la plus aigüe, aller-retour */
+        /* every semitone between the lowest and the highest, back and forth */
         n = build(t, 1, nt, vl);
         if (!n) return;
         int lo = nt[0], hi = nt[n - 1], span = hi - lo, v = vl[0];
@@ -291,17 +291,17 @@ timing:;
     e->off_tick = tick + len;
 }
 
-/* Appelé avant la vraie 0x0102_BCEC (gardé pour le relais ; le test tone /
- * drum se fait maintenant par le type de piste). */
+/* Called before the real 0x0102_BCEC (kept for the relay; the tone /
+ * drum test now uses the track type). */
 void arp_pre(const uint8_t *ply)
 {
     (void)ply;
 }
 
-/* ---- 3. horloge ------------------------------------------------------------
- * Une piste avance son arpège au tick « tick » de l'horloge « src ». Changer
- * d'horloge (lecture lancée ou arrêtée) repart du début du motif. */
-static int32_t clk;               /* horloge interne, en 96e de noire */
+/* ---- 3. clock --------------------------------------------------------------
+ * A track advances its arpeggio at tick "tick" of clock "src". Changing
+ * clock (playback started or stopped) restarts the motif. */
+static int32_t clk;               /* internal clock, in 96ths of a quarter note */
 
 static void drive(int t, int32_t tick, int src)
 {
@@ -312,23 +312,23 @@ static void drive(int t, int32_t tick, int src)
         e->running = 0; e->src = (uint8_t)src; e->last_tick = tick;
     }
     if (tick < e->last_tick && e->running) {
-        /* compteur remis à zéro (relance, changement de clip) : on repart */
+        /* counter reset (restart, clip change): start again */
         release(t); e->running = 0;
     }
     e->last_tick = tick;
     if (!st.on) {
-        /* ARP coupé : on éteint l'arpège ; les notes encore tenues restent
-         * listées pour que leurs note-off soient absorbées (elles n'ont
-         * jamais été jouées au son). Les notes gardées par HOLD partent. */
+        /* ARP turned off: the arpeggio is silenced; notes still held stay
+         * listed so that their note-offs are absorbed (they were never
+         * played to the sound). Notes kept by HOLD are dropped. */
         if (e->running || e->snd_n) { release(t); e->running = 0; }
         for (int i = e->n - 1; i >= 0; i--) if (e->up[i]) remove_held(e, i);
         return;
     }
-    if (!st.hold)                    /* HOLD coupé : on lâche les notes gardées */
+    if (!st.hold)                    /* HOLD turned off: the kept notes are released */
         for (int i = e->n - 1; i >= 0; i--) if (e->up[i]) remove_held(e, i);
     if (e->snd_n && tick >= e->off_tick) release(t);
     if (!e->n) { if (e->running) { release(t); e->running = 0; } return; }
-    if (!e->running) {               /* 1re note tenue (ou ARP rallumé) */
+    if (!e->running) {               /* 1st held note (or ARP turned back on) */
         e->running = 1; e->phase0 = tick; e->pos = 0;
         step(t, tick);
         return;
@@ -338,10 +338,10 @@ static void drive(int t, int32_t tick, int src)
     if (d > 0 && d % r == 0) step(t, tick);
 }
 
-/* Appelé par arp_tick_stub après la vraie 0x0102_BCEC, donc après les
- * note-off / note-on du séquenceur pour ce tick (pistes tone seulement : les
- * pistes drum passent par 0x0102_E3E6). ply = lecteur (octet 0 = canal),
- * trk = objet piste (+0x34 = tick courant). */
+/* Called by arp_tick_stub after the real 0x0102_BCEC, so after the
+ * sequencer's note-off / note-on for this tick (tone tracks only: drum
+ * tracks go through 0x0102_E3E6). ply = player (byte 0 = channel),
+ * trk = track object (+0x34 = current tick). */
 void arp_tick(uint8_t *ply, uint8_t *trk)
 {
     int t = ply[0];
@@ -350,10 +350,10 @@ void arp_tick(uint8_t *ply, uint8_t *trk)
     drive(t, *(volatile int32_t *)(trk + 0x34), 1);
 }
 
-/* Appelé par arp_clk_stub, un appel par 96e de noire (boucle de la tâche du
- * séquenceur, 0x0102_6F5E..6F6E, juste après l'avance de 5/480e de
- * l'ordonnanceur 0x6001_AA5C). Mène les pistes que le lecteur ne mène pas
- * (séquenceur arrêté, ou piste sans tick depuis 2 horloges). */
+/* Called by arp_clk_stub, one call per 96th of a quarter note (loop of the
+ * sequencer task, 0x0102_6F5E..6F6E, right after the 5/480 advance of
+ * the scheduler 0x6001_AA5C). Drives the tracks the player does not drive
+ * (sequencer stopped, or track without a tick for 2 clocks). */
 void arp_clk(void)
 {
     clk++;
